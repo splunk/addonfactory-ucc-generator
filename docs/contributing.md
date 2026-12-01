@@ -50,6 +50,17 @@ poetry run pytest tests/unit
 poetry run pytest tests/smoke
 ```
 
+### Runtime dependency resolution test
+
+This CI test uses Poetry 2.1.4 with its export plugin and requires PyPI access.
+It adds a dependency to an add-on fixture and verifies the generated lock for
+both Python 3.9 and 3.13 profiles.
+
+```bash
+poetry self add poetry-plugin-export==1.9.0
+poetry run pytest tests/integration/test_runtime_dependency_resolution.py
+```
+
 ### Checking the code coverage
 
 Use the pytest parameter `--cov` and `--cov-report`:
