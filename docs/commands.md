@@ -85,8 +85,10 @@ After locking, commit `pyproject.toml`, `poetry.lock`, the source globalConfig, 
 with hashes; they do not invoke Poetry or resolve new versions. Regenerate and commit the UCC lock
 whenever the Poetry files or profile declarations change.
 
-`ucc-gen package` archives the built add-on. It does not independently verify dependency locks;
-run `ucc-gen build` successfully before packaging.
+For add-ons with dependency profiles, `ucc-gen package` reruns Poetry in a temporary
+directory before it creates the archive. It compares the result with the source lock and
+checks that the build used that lock. If resolution fails, or the lock or built add-on
+is stale, packaging stops.
 
 ## `ucc-gen init`
 
@@ -153,6 +155,10 @@ It accepts the following parameters:
 * `-o` / `--output` - [optional] output folder to store the packaged add-on.
     By default, it will be saved in the `current directory` folder.
     It accepts absolute paths as well.
+* `--source` - [optional] source directory for dependency verification, defaulting to `package`.
+* `--config` - [optional] path to the source globalConfig JSON or YAML for dependency verification.
+* `--poetry-binary-name` - [optional] Poetry executable with the export plugin, defaulting to `poetry`.
+    Use the same Poetry and export plugin versions used to generate the lock.
 
 ## `ucc-gen validate`
 

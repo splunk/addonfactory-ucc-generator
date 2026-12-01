@@ -9,6 +9,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 from packaging.specifiers import SpecifierSet
 
@@ -25,9 +26,14 @@ def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
         }
         for name, python_version in (("linux39", "3.9.25"), ("linux313", "3.13.11"))
     ]
-    (tmp_path / "globalConfig.json").write_text(
-        json.dumps({"meta": {"dependencyProfiles": profiles}}), encoding="utf-8"
+    fixtures = Path(__file__).resolve().parents[1] / "unit" / "testdata"
+    (package / "app.manifest").write_bytes((fixtures / "app.manifest").read_bytes())
+    config = json.loads(
+        (fixtures / "valid_config_only_configuration.json").read_text(encoding="utf-8")
     )
+    del config["pages"]
+    config["meta"]["dependencyProfiles"] = profiles
+    (tmp_path / "globalConfig.json").write_text(json.dumps(config), encoding="utf-8")
     project = tmp_path / "pyproject.toml"
     existing_dependencies = """[tool.poetry]
 package-mode = false
@@ -38,15 +44,8 @@ requests = "2.32.5"
 urllib3 = { version = ">=2,<3", python = ">=3.13" }
 """
     project.write_text(existing_dependencies, encoding="utf-8")
-    lock_command = [
-        sys.executable,
-        "-m",
-        "splunk_add_on_ucc_framework.main",
-        "lock",
-        "--source",
-        str(package),
-        "--update",
-    ]
+    ucc = [sys.executable, "-m", "splunk_add_on_ucc_framework.main"]
+    lock_command = ucc + ["lock", "--source", str(package), "--update"]
     subprocess.run(lock_command, check=True)
 
     # Botocore and requests both require urllib3. Botocore's upper bound
@@ -76,3 +75,56 @@ urllib3 = { version = ">=2,<3", python = ">=3.13" }
         assert versions["botocore"] == "1.34.162"
         assert versions["urllib3"] in SpecifierSet(">=1.21.1,<3")
         assert versions["urllib3"] in SpecifierSet(botocore_urllib3[python_version])
+
+    output = tmp_path / "output"
+    subprocess.run(
+        ucc
+        + [
+            "build",
+            "--source",
+            str(package),
+            "--output",
+            str(output),
+            "--ta-version",
+            "1.0.0",
+            "--python-binary-name",
+            sys.executable,
+        ],
+        check=True,
+    )
+    package_command = ucc + [
+        "package",
+        "--path",
+        str(output / config["meta"]["name"]),
+        "--source",
+        str(package),
+        "--output",
+        str(tmp_path),
+    ]
+    tracked_inputs = [
+        project,
+        tmp_path / "poetry.lock",
+        package / "lib" / "ucc-dependencies.lock.json",
+    ]
+    original_contents = [path.read_bytes() for path in tracked_inputs]
+    subprocess.run(package_command, check=True)
+    assert len(list(tmp_path.glob("*.tar.gz"))) == 1
+    assert [path.read_bytes() for path in tracked_inputs] == original_contents
+
+    # Pin a version incompatible with botocore on Python 3.9.
+    project.write_text(
+        project.read_text(encoding="utf-8").replace(
+            'python = ">=3.13"', 'python = ">=3.9"'
+        ),
+        encoding="utf-8",
+    )
+    rejected = tmp_path / "rejected"
+    rejected.mkdir()
+    result = subprocess.run(
+        package_command[:-1] + [str(rejected)], capture_output=True, text=True
+    )
+    assert result.returncode == 1
+    assert "version solving failed" in result.stderr
+    assert "botocore" in result.stderr
+    assert "urllib3" in result.stderr
+    assert not list(rejected.iterdir())

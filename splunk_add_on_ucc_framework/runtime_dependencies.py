@@ -332,13 +332,9 @@ def _run(command: list[str], cwd: Optional[Path] = None) -> None:
         )
 
 
-def lock_dependencies(
-    source: str,
-    config_path: Optional[str] = None,
-    poetry_binary_name: str = "poetry",
-    update: bool = False,
-) -> None:
-    package = Path(source).resolve()
+def _source_profiles(
+    package: Path, config_path: Optional[str]
+) -> list[DependencyProfile]:
     config_file = (
         Path(config_path)
         if config_path
@@ -351,12 +347,15 @@ def lock_dependencies(
             package.parent / "globalConfig.json",
         )
     )
-    config = GlobalConfig.from_file(str(config_file))
-    profiles = profiles_from_config(config)
-    if not profiles:
-        raise DependencyProfileError(
-            "Configure meta.dependencyProfiles before running ucc-gen lock"
-        )
+    return profiles_from_config(GlobalConfig.from_file(str(config_file)))
+
+
+def _resolve_lock(
+    package: Path,
+    profiles: list[DependencyProfile],
+    poetry_binary_name: str,
+    update: bool,
+) -> dict[str, Any]:
     project = package.parent
     if update:
         _run([poetry_binary_name, "--no-interaction", "lock"], project)
@@ -386,11 +385,26 @@ def lock_dependencies(
             }
             for profile in profiles
         ]
-    lock = {
+    return {
         "version": 1,
         "fingerprint": _fingerprint(package, profiles),
         "profiles": records,
     }
+
+
+def lock_dependencies(
+    source: str,
+    config_path: Optional[str] = None,
+    poetry_binary_name: str = "poetry",
+    update: bool = False,
+) -> None:
+    package = Path(source).resolve()
+    profiles = _source_profiles(package, config_path)
+    if not profiles:
+        raise DependencyProfileError(
+            "Configure meta.dependencyProfiles before running ucc-gen lock"
+        )
+    lock = _resolve_lock(package, profiles, poetry_binary_name, update)
     destination = package / "lib" / LOCK_NAME
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -431,6 +445,48 @@ def _load_lock(source: Path, profiles: list[DependencyProfile]) -> dict[str, Any
             f"Missing, invalid or stale {LOCK_NAME}; run ucc-gen lock: {error}"
         ) from error
     return lock
+
+
+def _lock_digest(lock: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()
+
+
+def verify_package_dependencies(
+    built_addon: str,
+    source: str,
+    config_path: Optional[str],
+    poetry_binary_name: str,
+) -> None:
+    manifest_file = Path(built_addon) / "lib" / MANIFEST_NAME
+    if not manifest_file.exists():
+        return
+    manifest = json.loads(manifest_file.read_text())
+    if not isinstance(manifest, dict) or manifest.get("version") != 1:
+        raise DependencyProfileError(
+            "Invalid runtime dependency manifest; run ucc-gen build"
+        )
+    package = Path(source).resolve()
+    profiles = _source_profiles(package, config_path)
+
+    # Reuse the existing Poetry lock as the resolver's starting point. Keep any
+    # changes Poetry makes to the lock inside the temporary project.
+    with tempfile.TemporaryDirectory(prefix="ucc-package-lock-") as temporary:
+        project = Path(temporary)
+        for name in ("pyproject.toml", "poetry.lock"):
+            shutil.copyfile(package.parent / name, project / name)
+        resolved = _resolve_lock(
+            project / "package", profiles, poetry_binary_name, update=True
+        )
+    lock = _load_lock(package, profiles)
+    expected_digest = _lock_digest(lock)
+    if _lock_digest(resolved) != expected_digest:
+        raise DependencyProfileError(
+            "Dependency resolution changed the lock; run ucc-gen lock --update and rebuild"
+        )
+    if manifest.get("lock_digest") != expected_digest:
+        raise DependencyProfileError(
+            "The built add-on does not match the current dependency lock; run ucc-gen build"
+        )
 
 
 def _modules(distribution: importlib.metadata.Distribution) -> set[str]:
@@ -696,7 +752,11 @@ def install_profiles(
         canonicalize_name(name)
         for name in (parse_excludes(str(package / "lib" / "exclude.txt")) or [])
     }
-    manifest: dict[str, Any] = {"version": 1, "profiles": []}
+    manifest: dict[str, Any] = {
+        "version": 1,
+        "lock_digest": _lock_digest(lock),
+        "profiles": [],
+    }
     for profile, record in zip(profiles, lock["profiles"]):
         provided = {canonicalize_name(name) for name in profile.provided}
         if not excludes.issubset(provided):

@@ -115,7 +115,7 @@ your_project/
 Keep `pyproject.toml` and `poetry.lock` in the parent of the package source directory, including when
 using an explicit `--config` path. Install Poetry with its export plugin in the locking environment.
 For an existing Poetry installation, the plugin can be installed with `poetry self add poetry-plugin-export`.
-Poetry is required for locking, but not for builds that consume a committed UCC lock.
+Poetry is required for locking and packaging. Builds consume the committed UCC lock without Poetry.
 
 Add profiles to the source globalConfig. For example:
 
@@ -157,9 +157,11 @@ The build stores identical universal wheels once when they are used by multiple 
 wheel versions, platform wheels, and distributions that share an import directory stay separate.
 A runtime only loads the shared wheels listed for its selected profile.
 
-See [`ucc-gen lock`](../commands.md#ucc-gen-lock) for all command options. The package command does
-not repeat lock verification. Changes to either Poetry file or the profile declarations require a new
-UCC lock before the next build.
+Before creating the archive, [`ucc-gen package`](../commands.md#ucc-gen-package)
+reruns Poetry against a temporary copy of the source project and checks that the
+resolved profile locks match the lock used by the build. Run it from the add-on
+project directory, or pass `--source` to locate the source. Changes to either
+Poetry file or the profile declarations require a new UCC lock and a rebuild.
 
 ### Profile fields
 

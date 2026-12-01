@@ -193,6 +193,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=None,
     )
 
+    package_parser.add_argument(
+        "--source",
+        default="package",
+        help="add-on source directory for checking runtime dependency profiles",
+    )
+    package_parser.add_argument(
+        "--config",
+        type=config_file_type,
+        default=None,
+        help="source globalConfig JSON or YAML path for dependency profiles",
+    )
+    package_parser.add_argument(
+        "--poetry-binary-name",
+        default="poetry",
+        help="Poetry executable with the export plugin for checking dependency profiles",
+    )
+
     init_parser = subparsers.add_parser(
         "init", description="Initialize an empty add-on"
     )
@@ -376,7 +393,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             overwrite=args.overwrite,
         )
     if args.command == "package":
-        package.package(path_to_built_addon=args.path, output_directory=args.output)
+        package.package(
+            path_to_built_addon=args.path,
+            output_directory=args.output,
+            source=args.source,
+            config_path=args.config,
+            poetry_binary_name=args.poetry_binary_name,
+        )
     if args.command == "validate":
         validate.validate(
             file_path=args.addon_path,
