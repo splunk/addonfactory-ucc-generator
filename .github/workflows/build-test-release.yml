@@ -371,8 +371,16 @@ jobs:
             -p "k8s-manifests-branch=main" \
             -p "pytest-args=" \
             -p "addon-name=Splunk_TA_UCCExample" \
+            -p "vendor-version=default" \
+            -p "sc4s-version=" \
+            -p "sc4s-docker-registry=" \
+            -p "install-java=No" \
+            -p "os-name=ubuntu" \
+            -p "os-version=latest" \
             -p "test-browser=chrome" \
+            -p "ta-upgrade-version=" \
             -p "python-version=3.13" \
+            -p "server-conf-python-version=" \
             -l "addon-name=ucc-generator,test-type=${TEST_TYPE},splunk-version=${SPLUNK_VERSION}" \
             | jq -er '.metadata.name')
           echo "workflow-name=${workflow_name}" >> "$GITHUB_OUTPUT"
@@ -493,7 +501,16 @@ jobs:
             -p "k8s-manifests-branch=main" \
             -p "pytest-args=" \
             -p "addon-name=Splunk_TA_UCCExample" \
+            -p "vendor-version=default" \
+            -p "sc4s-version=" \
+            -p "sc4s-docker-registry=" \
+            -p "install-java=No" \
+            -p "os-name=ubuntu" \
+            -p "os-version=latest" \
+            -p "test-browser=" \
+            -p "ta-upgrade-version=" \
             -p "python-version=3.13" \
+            -p "server-conf-python-version=" \
             -l "addon-name=ucc-generator,test-type=${TEST_TYPE},splunk-version=${SPLUNK_VERSION}" \
             | jq -er '.metadata.name')
           echo "workflow-name=${workflow_name}" >> "$GITHUB_OUTPUT"
