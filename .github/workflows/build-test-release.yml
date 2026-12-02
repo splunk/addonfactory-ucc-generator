@@ -349,21 +349,33 @@ jobs:
           ARGO_BASE_HREF: ""
           ARGO_NAMESPACE: workflows
           ARGO_TOKEN: ${{ steps.get-argo-token.outputs.argo-token }}
+          ADDON_URL: ${{ needs.setup-k8s-tests.outputs.addon-url }}
+          JOB_NAME: ${{ steps.create-job-name.outputs.job-name }}
+          SPLUNK_VERSION: ${{ matrix.splunk.version }}${{ secrets.OTHER_TA_REQUIRED_CONFIGS }}
+          TEST_TYPE: ui
         id: run-argo-tests
-        uses: splunk/wfe-test-runner-action@v5.3
-        with:
-          splunk: ${{ matrix.splunk.version }}${{ secrets.OTHER_TA_REQUIRED_CONFIGS }}
-          test-type: ui
-          test-args: ""
-          job-name: ${{ steps.create-job-name.outputs.job-name }}
-          labels: addon-name=ucc-generator
-          workflow-tmpl-name: ucc-workflow
-          workflow-template-ns: workflows
-          addon-url: ${{ needs.setup-k8s-tests.outputs.addon-url }}
-          addon-name: Splunk_TA_UCCExample
-          k8s-manifests-branch: main
-          test-browser: chrome
-          python-version: "3.13"
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_name=$(argo submit -v -o json \
+            --from wftmpl/ucc-workflow \
+            -n "$ARGO_NAMESPACE" \
+            -l workflows.argoproj.io/workflow-template=ucc-workflow \
+            --argo-base-href '' \
+            -p "ci-repository-url=https://github.com/${GITHUB_REPOSITORY}.git" \
+            -p "ci-commit-sha=${GITHUB_SHA}" \
+            -p "addon-url=${ADDON_URL}" \
+            -p "job-name=${JOB_NAME}" \
+            -p "splunk-version=${SPLUNK_VERSION}" \
+            -p "test-type=${TEST_TYPE}" \
+            -p "k8s-manifests-branch=main" \
+            -p "pytest-args=" \
+            -p "addon-name=Splunk_TA_UCCExample" \
+            -p "test-browser=chrome" \
+            -p "python-version=3.13" \
+            -l "addon-name=ucc-generator,test-type=${TEST_TYPE},splunk-version=${SPLUNK_VERSION}" \
+            | jq -er '.metadata.name')
+          echo "workflow-name=${workflow_name}" >> "$GITHUB_OUTPUT"
       - name: Verify Argo workflow succeeded
         timeout-minutes: 340
         env:
@@ -384,7 +396,16 @@ jobs:
               phase=$(jq -r '.status.phase // empty' <<< "$workflow")
               case "$phase" in
                 Succeeded)
-                  echo "Argo workflow ${WORKFLOW_NAME} succeeded."
+                  test_status=$(jq -r '[.status.outputs.parameters[]? | select(.name == "test-status") | .value] | first // empty' <<< "$workflow")
+                  if [[ -z "$test_status" ]]; then
+                    echo "::error::Argo workflow ${WORKFLOW_NAME} succeeded without reporting test-status."
+                    exit 1
+                  fi
+                  if [[ "$test_status" != "0" ]]; then
+                    echo "::error::Tests in Argo workflow ${WORKFLOW_NAME} failed with status ${test_status}."
+                    exit 1
+                  fi
+                  echo "Argo workflow ${WORKFLOW_NAME} and its tests succeeded."
                   exit 0
                   ;;
                 Failed|Error)
@@ -450,20 +471,32 @@ jobs:
           ARGO_BASE_HREF: ""
           ARGO_NAMESPACE: workflows
           ARGO_TOKEN: ${{ steps.get-argo-token.outputs.argo-token }}
+          ADDON_URL: ${{ needs.setup-k8s-tests.outputs.addon-url }}
+          JOB_NAME: ${{ steps.create-job-name.outputs.job-name }}
+          SPLUNK_VERSION: ${{ matrix.splunk.version }}${{ secrets.OTHER_TA_REQUIRED_CONFIGS }}
+          TEST_TYPE: ucc_openapi_client
         id: run-argo-tests
-        uses: splunk/wfe-test-runner-action@v5.3
-        with:
-          splunk: ${{ matrix.splunk.version }}${{ secrets.OTHER_TA_REQUIRED_CONFIGS }}
-          test-type: ucc_openapi_client
-          test-args: ""
-          job-name: ${{ steps.create-job-name.outputs.job-name }}
-          labels: addon-name=ucc-generator
-          workflow-tmpl-name: ucc-workflow
-          workflow-template-ns: workflows
-          addon-url: ${{ needs.setup-k8s-tests.outputs.addon-url }}
-          addon-name: Splunk_TA_UCCExample
-          k8s-manifests-branch: main
-          python-version: "3.13"
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_name=$(argo submit -v -o json \
+            --from wftmpl/ucc-workflow \
+            -n "$ARGO_NAMESPACE" \
+            -l workflows.argoproj.io/workflow-template=ucc-workflow \
+            --argo-base-href '' \
+            -p "ci-repository-url=https://github.com/${GITHUB_REPOSITORY}.git" \
+            -p "ci-commit-sha=${GITHUB_SHA}" \
+            -p "addon-url=${ADDON_URL}" \
+            -p "job-name=${JOB_NAME}" \
+            -p "splunk-version=${SPLUNK_VERSION}" \
+            -p "test-type=${TEST_TYPE}" \
+            -p "k8s-manifests-branch=main" \
+            -p "pytest-args=" \
+            -p "addon-name=Splunk_TA_UCCExample" \
+            -p "python-version=3.13" \
+            -l "addon-name=ucc-generator,test-type=${TEST_TYPE},splunk-version=${SPLUNK_VERSION}" \
+            | jq -er '.metadata.name')
+          echo "workflow-name=${workflow_name}" >> "$GITHUB_OUTPUT"
       - name: Verify Argo workflow succeeded
         timeout-minutes: 340
         env:
@@ -484,7 +517,16 @@ jobs:
               phase=$(jq -r '.status.phase // empty' <<< "$workflow")
               case "$phase" in
                 Succeeded)
-                  echo "Argo workflow ${WORKFLOW_NAME} succeeded."
+                  test_status=$(jq -r '[.status.outputs.parameters[]? | select(.name == "test-status") | .value] | first // empty' <<< "$workflow")
+                  if [[ -z "$test_status" ]]; then
+                    echo "::error::Argo workflow ${WORKFLOW_NAME} succeeded without reporting test-status."
+                    exit 1
+                  fi
+                  if [[ "$test_status" != "0" ]]; then
+                    echo "::error::Tests in Argo workflow ${WORKFLOW_NAME} failed with status ${test_status}."
+                    exit 1
+                  fi
+                  echo "Argo workflow ${WORKFLOW_NAME} and its tests succeeded."
                   exit 0
                   ;;
                 Failed|Error)

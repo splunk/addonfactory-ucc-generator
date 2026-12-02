@@ -76,7 +76,8 @@ UI tests will run automatically for any PR towards the `main` / `develop` branch
 
 In CI, UI and OpenAPI client integration tests run through the UCC Argo workflow in the TA Automation Kubernetes
 cluster. The workflow builds and uploads the UCC example add-on and its generated OpenAPI client dependencies, then
-connects the tests to Splunk running in that cluster. `tests/ui/pytest-ci.ini` contains CI-safe UI pytest settings;
+connects the tests to Splunk running in that cluster. CI checks the pytest exit status returned by Argo and runs the
+tests from the same commit used to build the uploaded add-on. `tests/ui/pytest-ci.ini` contains CI-safe UI pytest settings;
 `tests/ui/pytest.ini` remains for local runs. Fork pull requests skip these cluster-backed tests because GitHub does
 not expose the required AWS and Argo credentials to fork workflows. Draft pull requests from this repository run the
 same Argo tests as ready pull requests.
