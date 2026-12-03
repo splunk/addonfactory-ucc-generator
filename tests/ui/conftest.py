@@ -47,7 +47,14 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[Any]:
         "http://localhost:8000/en-US/splunkd/__raw/services/configs/conf-limits/federated_analytics",
     ]
 
-    browser_logs = s_utils.get_browser_logs(item.selenium_helper.browser)
+    try:
+        browser_logs = s_utils.get_browser_logs(item.selenium_helper.browser)
+    except AttributeError as exc:
+        # WFE's WebDriver does not implement Selenium's get_log endpoint.
+        # Keep UI results meaningful when browser console logs are unavailable.
+        if "get_log" not in str(exc):
+            raise
+        return
     severe_logs = [
         log
         for log in browser_logs
