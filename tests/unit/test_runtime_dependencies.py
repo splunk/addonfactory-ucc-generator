@@ -334,7 +334,8 @@ def test_installs_complete_frozen_graph_and_omits_provided(source, monkeypatch):
     profile = manifest["profiles"][0]
     assert profile["provided"] == {"requests": "2.32.5"}
     assert profile["modules"] == ["probe"]
-    assert profile["path"] == "3rdparty/ucc/linux39/linux-x86_64"
+    bundle = f"3rdparty/ucc/lock-{manifest['lock_digest'][:24]}"
+    assert profile["path"] == f"{bundle}/linux39/linux-x86_64"
 
 
 def test_directory_names_preserve_profile_labels_and_are_portable(source, monkeypatch):
@@ -372,11 +373,12 @@ def test_directory_names_preserve_profile_labels_and_are_portable(source, monkey
     manifest = deps.install_profiles(
         str(source), str(source.parent / "output"), configuration, sys.executable
     )
+    bundle = f"3rdparty/ucc/lock-{manifest['lock_digest'][:24]}"
     assert {profile["name"]: profile["path"] for profile in manifest["profiles"]} == {
-        "Py39-linux-x86_64": "3rdparty/ucc/Py39/linux-x86_64",
-        "Py39-windows-x86_64": "3rdparty/ucc/Py39/windows-x86_64",
-        "py39": "3rdparty/ucc/py39~2/linux-x86_64",
-        "NUL": "3rdparty/ucc/NUL~1/windows-x86_64",
+        "Py39-linux-x86_64": f"{bundle}/Py39/linux-x86_64",
+        "Py39-windows-x86_64": f"{bundle}/Py39/windows-x86_64",
+        "py39": f"{bundle}/py39~2/linux-x86_64",
+        "NUL": f"{bundle}/NUL~1/windows-x86_64",
     }
 
 
@@ -439,17 +441,17 @@ def test_places_common_profile_and_native_dependencies(tmp_path):
     manifest = {"profiles": profiles}
     deps.share_profile_wheels(str(root), manifest)
 
-    assert manifest["common_distributions"] == ["namespace-a", "namespace-b"]
-    assert manifest["common_modules"] == ["namespace"]
-    assert (root / "namespace/a.py").read_text() == "same"
-    assert (root / "namespace/b.py").read_text() == "same"
-    assert (root / "namespace-a-1.0.dist-info/RECORD").is_file()
+    common = "3rdparty/ucc/_common"
+    assert (root / common / "namespace/a.py").read_text() == "same"
+    assert (root / common / "namespace/b.py").read_text() == "same"
+    assert (root / common / "namespace-a-1.0.dist-info/RECORD").is_file()
+    assert not (root / "namespace").exists()
     assert (root / "source_lib.py").read_text() == "source"
 
     for index, profile in enumerate(profiles):
         dest = root / profile["path"]
         shared = f"3rdparty/ucc/{'py39' if index < 3 else 'py313'}"
-        assert profile["shared_paths"] == [shared]
+        assert profile["shared_paths"] == [shared, common]
         assert (root / shared / "requests/__init__.py").read_text() == (
             "1.0" if index < 3 else "2.0"
         )
@@ -497,7 +499,9 @@ def test_profile_layout_ignores_only_missing_console_script_records(
     manifest = {"profiles": profiles}
     deps.share_profile_wheels(str(tmp_path), manifest)
 
-    assert (tmp_path / "probe.py").exists() == (not outside_script_exists)
+    assert (tmp_path / "3rdparty/ucc/_common/probe.py").exists() == (
+        not outside_script_exists
+    )
     for profile in profiles:
         target = tmp_path / profile["path"]
         assert (target / "probe.py").exists() == outside_script_exists
@@ -519,12 +523,12 @@ def test_omits_empty_target_directories(tmp_path):
     deps.share_profile_wheels(str(tmp_path), {"profiles": profiles})
 
     groups = tmp_path / "3rdparty/ucc"
-    assert {path.name for path in groups.iterdir()} == {"py39", "py313"}
+    assert {path.name for path in groups.iterdir()} == {"py39", "py313", "_common"}
     for target in profiles:
         assert "path" not in target
-    for group in groups.iterdir():
+    for group in (groups / "py39", groups / "py313"):
         assert all(child.name.startswith("requests") for child in group.iterdir())
-    assert (tmp_path / "common.py").is_file()
+    assert (groups / "_common/common.py").is_file()
 
 
 def test_rejects_exclusions_not_declared_as_provided(source):
@@ -609,6 +613,33 @@ def test_runtime_loads_only_its_shared_wheels(runtime):
         f"assert shared_probe.__file__ == {str(app / 'lib' / shared / 'shared_probe.py')!r}\n"
         f"assert ucc_probe.__file__ == {str(library / 'ucc_probe.py')!r}\n"
         f"assert {str(app / 'lib' / inactive)!r} not in sys.path",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_runtime_ignores_libraries_retained_by_overlay_upgrade(runtime):
+    app, _, manifest = runtime
+    lib = app / "lib"
+    profile = manifest["profiles"][0]
+    profile["shared_paths"] = ["3rdparty/ucc/lock-current/_common"]
+    profile["modules"].append("common_probe")
+    profile["distributions"]["common-probe"] = "2.0"
+    current = lib / profile["shared_paths"][0]
+    make_distribution(current, "common_probe", "2.0", "common_probe")
+    deps.generate_bootstrap(str(app), manifest)
+
+    earlier_roots = (lib, lib / "3rdparty/ucc/lock-old/_common")
+    for earlier in earlier_roots:
+        make_distribution(earlier, "common_probe", "1.0", "common_probe")
+        (earlier / "common_probe.py").write_text("raise AssertionError('old wheel')\n")
+
+    result = run_runtime(
+        app,
+        "from importlib.metadata import version\n"
+        "import common_probe\n"
+        "assert version('common-probe') == '2.0'\n"
+        f"assert common_probe.__file__ == {str(current / 'common_probe.py')!r}\n"
+        f"assert {str(earlier_roots[1])!r} not in sys.path",
     )
     assert result.returncode == 0, result.stderr
 

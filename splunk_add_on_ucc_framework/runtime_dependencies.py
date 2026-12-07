@@ -639,6 +639,7 @@ def share_profile_wheels(output: str, manifest: dict[str, Any]) -> None:
     """Place identical wheels at the most general level safe for their import roots."""
     root = Path(output)
     profiles = manifest["profiles"]
+    common = (root / profiles[0]["path"]).parents[1] / "_common"
     copies: dict[str, list[tuple[dict[str, Any], _WheelGroup]]] = defaultdict(list)
     targets_per_group: Counter[Path] = Counter()
     for profile in profiles:
@@ -660,9 +661,6 @@ def share_profile_wheels(output: str, manifest: dict[str, Any]) -> None:
         for dist in importlib.metadata.distributions(path=[str(root)])
         if (name := dist.metadata["Name"])
     }
-    common_modules: set[str] = set()
-    moved_distributions: set[str] = set()
-
     for matches in copies.values():
         profile, wheel = matches[0]
         target = root / profile["path"]
@@ -672,11 +670,10 @@ def share_profile_wheels(output: str, manifest: dict[str, Any]) -> None:
         if len(matches) == len(profiles) and not (
             keys & common_keys or wheel.distributions & common_distributions
         ):
-            _move_wheels(root, root, matches)
+            common.mkdir(exist_ok=True)
+            _move_wheels(root, common, matches)
             common_keys.update(keys)
             common_distributions.update(wheel.distributions)
-            moved_distributions.update(wheel.distributions)
-            common_modules.update(wheel.modules)
             continue
 
         by_group = defaultdict(list)
@@ -692,10 +689,11 @@ def share_profile_wheels(output: str, manifest: dict[str, Any]) -> None:
                 if relative not in shared_paths:
                     shared_paths.append(relative)
 
-    if moved_distributions:
-        manifest["common_distributions"] = sorted(moved_distributions)
-        manifest["common_modules"] = sorted(common_modules)
     for profile in profiles:
+        if common.is_dir():
+            profile.setdefault("shared_paths", []).append(
+                common.relative_to(root).as_posix()
+            )
         target = root / profile["path"]
         if not any(target.iterdir()):
             target.rmdir()
@@ -757,18 +755,16 @@ def install_profiles(
         "lock_digest": _lock_digest(lock),
         "profiles": [],
     }
+    # Splunk installs app upgrades over the existing files. Keep each dependency
+    # lock in a separate tree so old metadata and modules cannot overlap it.
+    bundle = Path("3rdparty", "ucc", f"lock-{manifest['lock_digest'][:24]}")
     for profile, record in zip(profiles, lock["profiles"]):
         provided = {canonicalize_name(name) for name in profile.provided}
         if not excludes.issubset(provided):
             raise DependencyProfileError(
                 f"Declare excluded distributions in every profile's provided list: {sorted(excludes - provided)}"
             )
-        relative = Path(
-            "3rdparty",
-            "ucc",
-            groups[profile.name],
-            f"{profile.os}-{profile.architecture}",
-        )
+        relative = bundle / groups[profile.name] / f"{profile.os}-{profile.architecture}"
         destination = output / relative
         destination.mkdir(parents=True, exist_ok=True)
         rows = [row for row in record["requirements"] if row["name"] not in provided]
