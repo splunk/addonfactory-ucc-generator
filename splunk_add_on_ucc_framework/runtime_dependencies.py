@@ -764,7 +764,9 @@ def install_profiles(
             raise DependencyProfileError(
                 f"Declare excluded distributions in every profile's provided list: {sorted(excludes - provided)}"
             )
-        relative = bundle / groups[profile.name] / f"{profile.os}-{profile.architecture}"
+        relative = (
+            bundle / groups[profile.name] / f"{profile.os}-{profile.architecture}"
+        )
         destination = output / relative
         destination.mkdir(parents=True, exist_ok=True)
         rows = [row for row in record["requirements"] if row["name"] not in provided]
