@@ -7,16 +7,30 @@
 # CONDITIONS OF ANY KIND, either express or implied. See the License for the
 # specific language governing permissions and limitations under the License.
 import json
+import platform
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 from packaging.specifiers import SpecifierSet
 
 
-def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
+def _write_addon_source(tmp_path, profiles):
     package = tmp_path / "package"
     package.mkdir()
+    fixtures = Path(__file__).resolve().parents[1] / "unit" / "testdata"
+    (package / "app.manifest").write_bytes((fixtures / "app.manifest").read_bytes())
+    config = json.loads(
+        (fixtures / "valid_config_only_configuration.json").read_text(encoding="utf-8")
+    )
+    del config["pages"]
+    config["meta"]["dependencyProfiles"] = profiles
+    (tmp_path / "globalConfig.json").write_text(json.dumps(config), encoding="utf-8")
+    return package, config["meta"]["name"]
+
+
+def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
     profiles = [
         {
             "name": name,
@@ -26,14 +40,7 @@ def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
         }
         for name, python_version in (("linux39", "3.9.25"), ("linux313", "3.13.11"))
     ]
-    fixtures = Path(__file__).resolve().parents[1] / "unit" / "testdata"
-    (package / "app.manifest").write_bytes((fixtures / "app.manifest").read_bytes())
-    config = json.loads(
-        (fixtures / "valid_config_only_configuration.json").read_text(encoding="utf-8")
-    )
-    del config["pages"]
-    config["meta"]["dependencyProfiles"] = profiles
-    (tmp_path / "globalConfig.json").write_text(json.dumps(config), encoding="utf-8")
+    package, addon_name = _write_addon_source(tmp_path, profiles)
     project = tmp_path / "pyproject.toml"
     existing_dependencies = """[tool.poetry]
 package-mode = false
@@ -95,7 +102,7 @@ urllib3 = { version = ">=2,<3", python = ">=3.13" }
     package_command = ucc + [
         "package",
         "--path",
-        str(output / config["meta"]["name"]),
+        str(output / addon_name),
         "--source",
         str(package),
         "--output",
@@ -128,3 +135,121 @@ urllib3 = { version = ">=2,<3", python = ">=3.13" }
     assert "botocore" in result.stderr
     assert "urllib3" in result.stderr
     assert not list(rejected.iterdir())
+
+
+def _installed_idna(addon):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            f"import sys; sys.path.insert(0, {str(addon / 'bin')!r})\n"
+            "import import_declare_test\n"
+            "import idna, json\n"
+            "from importlib.metadata import version\n"
+            "print(json.dumps([idna.__version__, version('idna'), idna.__file__, sys.path]))",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_packaged_upgrade_loads_dependencies_from_the_new_lock(tmp_path):
+    machine = platform.machine().lower()
+    architecture = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+    target_os, wheel_platform = {
+        "linux": (
+            "linux",
+            f"manylinux2014_{'aarch64' if architecture == 'arm64' else architecture}",
+        ),
+        "darwin": ("darwin", f"macosx_11_0_{architecture}"),
+        "win32": (
+            "windows",
+            f"win_{'amd64' if architecture == 'x86_64' else architecture}",
+        ),
+    }[sys.platform]
+    package, addon_name = _write_addon_source(
+        tmp_path,
+        [
+            {
+                "name": "upgrade",
+                "python_version": platform.python_version(),
+                "os": target_os,
+                "platform": wheel_platform,
+            }
+        ],
+    )
+    ucc = [sys.executable, "-m", "splunk_add_on_ucc_framework.main"]
+    archives = tmp_path / "archives"
+    archives.mkdir()
+    installed = tmp_path / "installed" / addon_name
+
+    def build_and_install(addon_version, idna_version):
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry]\n"
+            "package-mode = false\n\n"
+            "[tool.poetry.dependencies]\n"
+            'python = ">=3.9,<4"\n'
+            f'idna = "{idna_version}"\n',
+            encoding="utf-8",
+        )
+        output = tmp_path / f"build-{addon_version}"
+        subprocess.run(ucc + ["lock", "--source", str(package), "--update"], check=True)
+        subprocess.run(
+            ucc
+            + [
+                "build",
+                "--source",
+                str(package),
+                "--output",
+                str(output),
+                "--ta-version",
+                addon_version,
+                "--python-binary-name",
+                sys.executable,
+            ],
+            check=True,
+        )
+        subprocess.run(
+            ucc
+            + [
+                "package",
+                "--path",
+                str(output / addon_name),
+                "--source",
+                str(package),
+                "--output",
+                str(archives),
+            ],
+            check=True,
+        )
+        # Extract each build into the same install directory, leaving old files in place.
+        with tarfile.open(archives / f"{addon_name}-{addon_version}.tar.gz") as archive:
+            archive.extractall(installed.parent, filter="data")
+        manifest = json.loads(
+            (installed / "lib" / "ucc-runtime-dependencies.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        bundle = f"lock-{manifest['lock_digest'][:24]}"
+        return installed / "lib" / "3rdparty" / "ucc" / bundle
+
+    old_bundle = build_and_install("1.0.0", "3.10")
+    imported, metadata, origin, _ = _installed_idna(installed)
+    assert imported == metadata == "3.10"
+    old_origin = Path(origin)
+    assert old_origin.is_relative_to(old_bundle.resolve())
+
+    new_bundle = build_and_install("2.0.0", "3.11")
+    assert new_bundle != old_bundle
+    assert old_origin.is_file()
+    assert (old_origin.parent.parent / "idna-3.10.dist-info").is_dir()
+    imported, metadata, origin, search_paths = _installed_idna(installed)
+    assert imported == metadata == "3.11"
+    assert Path(origin).is_relative_to(new_bundle.resolve())
+    assert not any(
+        Path(path).is_relative_to(old_bundle.resolve()) for path in search_paths
+    )
