@@ -200,14 +200,16 @@ differ. The configuration supports up to 32 profiles after expanding groups to i
 
 ### Bundled directory layout
 
-UCC stores locked wheels under `lib/3rdparty/ucc/lock-<digest>`, where the directory
-identifies the dependency lock. Identical universal wheels needed by every target go
+UCC stores locked wheels under `lib/3rdparty/ucc/lock-<digest>`.
+The digest covers both the dependency lock and the paths in the finalized wheel layout.
+Identical universal wheels needed by every target go
 in `_common` under that directory. Wheels that match across one configured profile go
 in its profile directory. Other wheels stay in the target directory, such as
 `py313/linux-x86_64` under the lock directory. UCC omits empty target directories.
 During an in-place Splunk upgrade, the new runtime manifest selects the directories
-for its dependency lock. Distributions left by earlier installs stay out of those
-directories.
+for its dependency lock and wheel layout. A source helper can change where a wheel is
+placed even when the lock stays the same. Distributions left by earlier installs stay
+outside the selected directories.
 The directory names use the configured profile label. UCC adds a short numeric
 suffix when names differ only by case or use a Windows device name.
 

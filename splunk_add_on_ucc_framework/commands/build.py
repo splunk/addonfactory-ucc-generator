@@ -820,7 +820,7 @@ def generate(
         build_ui(source)
 
     if profile_manifest is not None:
-        runtime_dependencies.share_profile_wheels(ucc_lib_target, profile_manifest)
+        runtime_dependencies.finalize_profile_wheels(ucc_lib_target, profile_manifest)
         runtime_dependencies.generate_bootstrap(
             os.path.join(output_directory, ta_name), profile_manifest
         )

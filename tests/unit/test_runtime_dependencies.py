@@ -767,6 +767,61 @@ def test_runtime_rejects_wrong_installed_version(runtime):
     assert result.returncode != 0 and "must be 1.0" in result.stderr
 
 
+@pytest.mark.parametrize(
+    "installed,locked,compatible",
+    [
+        ("1.0", "1.0.0", True),
+        ("v01!01.0-Preview", "1!1.0.0rc0", True),
+        ("1.0-2.DEV+Build-0001", "1.0.0.post2.dev0+build.1", True),
+        ("1.0+build.1", "1.0+build.2", False),
+        ("1.0-rc1", "1.0", False),
+        ("1.0.post1", "1.0", False),
+        ("invalid", "1.0", False),
+    ],
+)
+@pytest.mark.parametrize("provided", [False, True], ids=["bundled", "provided"])
+def test_runtime_compares_equivalent_distribution_versions(
+    runtime, installed, locked, compatible, provided
+):
+    app, selected, manifest = runtime
+    profile = manifest["profiles"][0]
+    before = ""
+    if provided:
+        host = app.parent / "host"
+        make_distribution(host, "version_probe", "1.0", "version_probe")
+        profile["provided"]["version-probe"] = locked
+        metadata = host / "version_probe-1.0.dist-info" / "METADATA"
+        before = f"sys.path.append({str(host)!r})"
+    else:
+        profile["distributions"]["ucc-probe"] = locked
+        metadata = selected / "ucc_probe-1.0.dist-info" / "METADATA"
+    metadata.write_text(
+        metadata.read_text().replace("Version: 1.0", f"Version: {installed}")
+    )
+    deps.generate_bootstrap(str(app), manifest)
+
+    result = run_runtime(app, before=before)
+
+    assert (result.returncode == 0) == compatible, result.stderr
+    if not compatible:
+        assert ("must match locked version" if provided else "must be") in result.stderr
+
+
+def test_declared_bin_helper_takes_precedence_over_host_module(runtime):
+    app, _, _ = runtime
+    host = app.parent / "host"
+    host.mkdir()
+    (host / "ta_collector.py").write_text(
+        "raise AssertionError('host helper imported')\n"
+    )
+    result = run_runtime(
+        app,
+        "import ta_collector\nassert ta_collector.VALUE == 'custom'",
+        before=f"sys.path.insert(0, {str(host)!r})",
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_runtime_validates_splunk_provided_contract(runtime):
     app, _, manifest = runtime
     manifest["profiles"][0]["provided"] = {"six": importlib.metadata.version("six")}
@@ -916,9 +971,24 @@ def test_lock_reports_malformed_profile_declarations(profiles):
         deps.profiles_from_config(config(profiles))
 
 
-def test_arm64_marker_environment():
-    profile = deps.DependencyProfile("arm", "3.13.4", "linux", "manylinux2014_aarch64")
-    assert profile.marker_environment()["platform_machine"] == "aarch64"
+@pytest.mark.parametrize(
+    "target_os,wheel_platform,machine",
+    [
+        ("linux", "manylinux2014_aarch64", "aarch64"),
+        ("darwin", "macosx_11_0_arm64", "arm64"),
+        ("windows", "win_arm64", "ARM64"),
+    ],
+)
+def test_arm64_marker_environment(target_os, wheel_platform, machine):
+    profile = deps.DependencyProfile("arm", "3.13.4", target_os, wheel_platform)
+    assert profile.marker_environment()["platform_machine"] == machine
+    exported = (
+        f'probe==1.0 ; platform_machine == "{machine}" --hash=sha256:{HASH}\n'
+        f'other==1.0 ; platform_machine != "{machine}" --hash=sha256:{HASH}'
+    )
+    assert [row["name"] for row in deps.select_requirements(exported, profile)] == [
+        "probe"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1102,7 +1172,9 @@ def test_build_integrates_profiles_and_keeps_generated_handlers(
     assert manifest["profiles"][0]["distributions"] == {"probe": "1.0"}
     assert len(checks) == 1
     arguments, options = checks[0]
-    assert arguments[1] == str(app / "lib" / manifest["profiles"][0]["path"])
+    target = Path(manifest["profiles"][0]["path"])
+    assert (app / "lib" / target).is_dir()
+    assert Path(arguments[1]).parts[-2:] == target.parts[-2:]
     assert arguments[2] == f"{source / 'lib' / deps.LOCK_NAME} (profile {profile_name})"
     assert options == {
         "includes_ui": pages,

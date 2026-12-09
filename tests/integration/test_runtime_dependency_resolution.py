@@ -13,6 +13,8 @@ import sys
 import tarfile
 from pathlib import Path
 
+import pytest
+
 from packaging.specifiers import SpecifierSet
 
 
@@ -42,8 +44,16 @@ def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
     ]
     package, addon_name = _write_addon_source(tmp_path, profiles)
     project = tmp_path / "pyproject.toml"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "README.md").write_text(
+        "# Packaging fixture\n", encoding="utf-8"
+    )
     existing_dependencies = """[tool.poetry]
-package-mode = false
+name = "ucc-packaging-fixture"
+version = "1.0.0"
+description = "Test packaging with a referenced README"
+authors = ["Splunk <addonfactory@splunk.com>"]
+readme = "docs/README.md"
 
 [tool.poetry.dependencies]
 python = ">=3.9,<3.10 || >=3.13,<3.14"
@@ -157,7 +167,10 @@ def _installed_idna(addon):
     return json.loads(result.stdout)
 
 
-def test_packaged_upgrade_loads_dependencies_from_the_new_lock(tmp_path):
+@pytest.mark.parametrize(
+    "change_lock", [True, False], ids=["changed-lock", "changed-layout"]
+)
+def test_packaged_upgrade_isolates_previous_dependencies(tmp_path, change_lock):
     machine = platform.machine().lower()
     architecture = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
     target_os, wheel_platform = {
@@ -193,7 +206,8 @@ def test_packaged_upgrade_loads_dependencies_from_the_new_lock(tmp_path):
             "package-mode = false\n\n"
             "[tool.poetry.dependencies]\n"
             'python = ">=3.9,<4"\n'
-            f'idna = "{idna_version}"\n',
+            f'idna = "{idna_version}"\n'
+            'six = "1.17.0"\n',
             encoding="utf-8",
         )
         output = tmp_path / f"build-{addon_version}"
@@ -234,22 +248,36 @@ def test_packaged_upgrade_loads_dependencies_from_the_new_lock(tmp_path):
                 encoding="utf-8"
             )
         )
-        bundle = f"lock-{manifest['lock_digest'][:24]}"
-        return installed / "lib" / "3rdparty" / "ucc" / bundle
+        profile = manifest["profiles"][0]
+        relative = profile.get("path") or profile["shared_paths"][0]
+        bundle = installed / "lib" / Path(*Path(relative).parts[:3])
+        return bundle, manifest["lock_digest"]
 
-    old_bundle = build_and_install("1.0.0", "3.10")
+    old_bundle, old_digest = build_and_install("1.0.0", "3.10")
     imported, metadata, origin, _ = _installed_idna(installed)
     assert imported == metadata == "3.10"
     old_origin = Path(origin)
     assert old_origin.is_relative_to(old_bundle.resolve())
 
-    new_bundle = build_and_install("2.0.0", "3.11")
+    if not change_lock:
+        assert old_origin.parent.parent == old_bundle.resolve() / "_common"
+        # The source module changes where idna is placed, while six keeps _common active.
+        (package / "lib" / "idna.py").write_text(
+            "SOURCE_HELPER = True\n", encoding="utf-8"
+        )
+    expected_version = "3.11" if change_lock else "3.10"
+    new_bundle, new_digest = build_and_install("2.0.0", expected_version)
+    assert (new_digest != old_digest) == change_lock
     assert new_bundle != old_bundle
     assert old_origin.is_file()
     assert (old_origin.parent.parent / "idna-3.10.dist-info").is_dir()
     imported, metadata, origin, search_paths = _installed_idna(installed)
-    assert imported == metadata == "3.11"
-    assert Path(origin).is_relative_to(new_bundle.resolve())
+    assert imported == metadata == expected_version
+    new_origin = Path(origin)
+    assert new_origin.is_relative_to(new_bundle.resolve())
+    if not change_lock:
+        assert (new_bundle / "_common" / "six.py").is_file()
+        assert not new_origin.is_relative_to((new_bundle / "_common").resolve())
     assert not any(
         Path(path).is_relative_to(old_bundle.resolve()) for path in search_paths
     )

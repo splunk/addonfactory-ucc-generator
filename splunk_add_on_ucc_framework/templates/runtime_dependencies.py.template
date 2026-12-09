@@ -25,6 +25,47 @@ def _canonical(name):
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+# Use PEP 440 equality before any third-party modules are available.
+_VERSION_PATTERN = re.compile(
+    r"v?(?:(?P<epoch>[0-9]+)!)?(?P<release>[0-9]+(?:\.[0-9]+)*)"
+    r"(?:[._-]?(?P<pre>alpha|a|beta|b|preview|pre|c|rc)[._-]?(?P<pre_n>[0-9]+)?)?"
+    r"(?:(?:-(?P<post_implicit>[0-9]+))|(?:[._-]?(?P<post>post|rev|r)[._-]?(?P<post_n>[0-9]+)?))?"
+    r"(?:[._-]?(?P<dev>dev)[._-]?(?P<dev_n>[0-9]+)?)?"
+    r"(?:\+(?P<local>[a-z0-9]+(?:[._-][a-z0-9]+)*))?",
+    re.ASCII | re.IGNORECASE,
+)
+_PRE_ALIASES = {"alpha": "a", "beta": "b", "c": "rc", "pre": "rc", "preview": "rc"}
+
+
+def _version_key(value):
+    match = _VERSION_PATTERN.fullmatch(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        return None
+    parts = match.groupdict()
+    release = [int(part) for part in parts["release"].split(".")]
+    while len(release) > 1 and release[-1] == 0:
+        release.pop()
+
+    prerelease = None
+    if parts["pre"]:
+        pre = parts["pre"].lower()
+        prerelease = (_PRE_ALIASES.get(pre, pre), int(parts["pre_n"] or 0))
+    postrelease = None
+    if parts["post_implicit"] is not None or parts["post"]:
+        postrelease = int(parts["post_implicit"] or parts["post_n"] or 0)
+    devrelease = int(parts["dev_n"] or 0) if parts["dev"] else None
+    local = None
+    if parts["local"]:
+        local = tuple(int(part) if part.isdecimal() else part
+                      for part in re.split(r"[._-]", parts["local"].lower()))
+    return int(parts["epoch"] or 0), tuple(release), prerelease, postrelease, devrelease, local
+
+
+def _same_version(actual, expected):
+    key = _version_key(actual)
+    return key is not None and key == _version_key(expected)
+
+
 def _real(path):
     return os.path.normcase(os.path.realpath(path or os.curdir))
 
@@ -123,7 +164,7 @@ def _configure_runtime():
             installed[name] = dist
     for name, expected in profile["distributions"].items():
         actual = installed.get(name)
-        if actual is None or actual.version != expected:
+        if actual is None or not _same_version(actual.version, expected):
             raise RuntimeError("UCC dependency %s must be %s in %s" % (name, expected, bundled))
     core_paths = [path for path in sys.path if not _inside(path, app)
                   and _real(path) != _real(app) and not re.search(r"[\\/]etc[\\/]apps[\\/]", path)]
@@ -139,7 +180,7 @@ def _configure_runtime():
     provided_namespaces = {}
     for name, expected in profile["provided"].items():
         distribution = core.get(name)
-        if distribution is None or distribution.version != expected:
+        if distribution is None or not _same_version(distribution.version, expected):
             raise RuntimeError("Splunk-provided %s must match locked version %s; validate the host's dependency contract" %
                                (name, expected))
         top_level = distribution.read_text("top_level.txt")
@@ -229,9 +270,8 @@ def _configure_runtime():
     sys.meta_path.insert(position, DeclaredDependencies())
     paths = [entry for entry in sys.path if not _inside(entry, app)
              and _real(entry) != _real(app) and not re.search(r"[\\/]etc[\\/]apps[\\/]", entry)]
-    sys.path[:] = bundled + [namespace, lib] + paths
-    # Keep this add-on's bin available for its declared helpers.
-    sys.path.append(bindir)
+    # A declared add-on helper should win over a host module of the same name.
+    sys.path[:] = bundled + [namespace, lib, bindir] + paths
     # Splunk's ssl module can import certifi. Select dependencies before loading it.
     if minimum:
         import ssl

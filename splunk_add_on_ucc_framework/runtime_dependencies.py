@@ -97,11 +97,11 @@ class DependencyProfile:
                 "windows": "Windows",
                 "darwin": "Darwin",
             }[self.os],
-            platform_machine=(
-                ("AMD64" if self.os == "windows" else "x86_64")
-                if self.architecture == "x86_64"
-                else ("aarch64" if self.os == "linux" else "arm64")
-            ),
+            platform_machine={
+                "windows": {"x86_64": "AMD64", "arm64": "ARM64"},
+                "linux": {"x86_64": "x86_64", "arm64": "aarch64"},
+                "darwin": {"x86_64": "x86_64", "arm64": "arm64"},
+            }[self.os][self.architecture],
             platform_release="",
             platform_version="",
             extra="",
@@ -355,11 +355,14 @@ def _resolve_lock(
     profiles: list[DependencyProfile],
     poetry_binary_name: str,
     update: bool,
+    *,
+    validate_metadata: bool = True,
 ) -> dict[str, Any]:
     project = package.parent
     if update:
         _run([poetry_binary_name, "--no-interaction", "lock"], project)
-    _run([poetry_binary_name, "--no-interaction", "check", "--lock"], project)
+    if validate_metadata:
+        _run([poetry_binary_name, "--no-interaction", "check", "--lock"], project)
     with tempfile.TemporaryDirectory(prefix="ucc-poetry-") as temporary:
         exported = Path(temporary) / "requirements.txt"
         _run(
@@ -475,7 +478,11 @@ def verify_package_dependencies(
         for name in ("pyproject.toml", "poetry.lock"):
             shutil.copyfile(package.parent / name, project / name)
         resolved = _resolve_lock(
-            project / "package", profiles, poetry_binary_name, update=True
+            project / "package",
+            profiles,
+            poetry_binary_name,
+            update=True,
+            validate_metadata=False,
         )
     lock = _load_lock(package, profiles)
     expected_digest = _lock_digest(lock)
@@ -487,6 +494,8 @@ def verify_package_dependencies(
         raise DependencyProfileError(
             "The built add-on does not match the current dependency lock; run ucc-gen build"
         )
+    # Check project metadata where its referenced files (such as the README) exist.
+    _run([poetry_binary_name, "--no-interaction", "check", "--lock"], package.parent)
 
 
 def _modules(distribution: importlib.metadata.Distribution) -> set[str]:
@@ -716,6 +725,43 @@ def _move_wheels(
                 entry.unlink()
 
 
+def _bundle_path(digest: str) -> Path:
+    return Path("3rdparty", "ucc", f"lock-{digest[:24]}")
+
+
+def finalize_profile_wheels(output: str, manifest: dict[str, Any]) -> None:
+    """Give each finalized wheel layout its own directory for overlay upgrades."""
+    share_profile_wheels(output, manifest)
+    root = Path(output)
+    staging = _bundle_path(manifest["lock_digest"])
+    directory = root / staging
+    layout = sorted(
+        (entry.relative_to(directory).as_posix(), entry.is_dir())
+        for entry in directory.rglob("*")
+    )
+    if not layout:
+        directory.rmdir()
+        return
+
+    # Source helpers can change wheel placement without changing the lock. An
+    # overlay upgrade needs a fresh path when the set of files changes.
+    bundle_digest = hashlib.sha256(
+        json.dumps([manifest["lock_digest"], layout]).encode()
+    ).hexdigest()
+    bundle = _bundle_path(bundle_digest)
+    directory.rename(root / bundle)
+    for profile in manifest["profiles"]:
+        if "path" in profile:
+            profile["path"] = (
+                bundle / Path(profile["path"]).relative_to(staging)
+            ).as_posix()
+        if "shared_paths" in profile:
+            profile["shared_paths"] = [
+                (bundle / Path(path).relative_to(staging)).as_posix()
+                for path in profile["shared_paths"]
+            ]
+
+
 def install_profiles(
     source: str, target: str, config: GlobalConfig, python_binary_name: str
 ) -> dict[str, Any]:
@@ -755,9 +801,7 @@ def install_profiles(
         "lock_digest": _lock_digest(lock),
         "profiles": [],
     }
-    # Splunk installs app upgrades over the existing files. Keep each dependency
-    # lock in a separate tree so old metadata and modules cannot overlap it.
-    bundle = Path("3rdparty", "ucc", f"lock-{manifest['lock_digest'][:24]}")
+    bundle = _bundle_path(manifest["lock_digest"])
     for profile, record in zip(profiles, lock["profiles"]):
         provided = {canonicalize_name(name) for name in profile.provided}
         if not excludes.issubset(provided):
