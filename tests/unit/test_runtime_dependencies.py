@@ -271,6 +271,41 @@ def test_lock_exports_main_graph_atomically(source, monkeypatch):
     assert (source / "lib" / deps.LOCK_NAME).read_bytes() == before
 
 
+def test_package_checks_metadata_in_the_source_project(source, monkeypatch):
+    project = source.parent
+    (project / "globalConfig.json").write_text(json.dumps(config().content))
+    (project / "pyproject.toml").write_text('[tool.poetry]\nreadme = "README.md"\n')
+    (project / "README.md").write_text("# Add-on\n")
+    lock = write_lock(source)
+    built = project / "built"
+    (built / "lib").mkdir(parents=True)
+    (built / "lib" / deps.MANIFEST_NAME).write_text(
+        json.dumps({"version": 1, "lock_digest": deps._lock_digest(lock)})
+    )
+    calls = []
+
+    def run(command, cwd):
+        action = command[2]
+        calls.append((action, cwd))
+        if action == "check":
+            assert cwd == project and (cwd / "README.md").is_file()
+        else:
+            assert cwd != project
+            assert (cwd / "poetry.lock").read_bytes() == (
+                project / "poetry.lock"
+            ).read_bytes()
+        if action == "export":
+            Path(command[command.index("--output") + 1]).write_text(
+                f"probe==1.0 --hash=sha256:{HASH}"
+            )
+
+    monkeypatch.setattr(deps, "_run", run)
+    deps.verify_package_dependencies(str(built), str(source), None, "poetry")
+
+    assert [action for action, _ in calls] == ["lock", "export", "check"]
+    assert calls[0][1] == calls[1][1]
+
+
 def test_cli_dispatches_explicit_lock(monkeypatch):
     calls = []
     monkeypatch.setattr(deps, "lock_dependencies", lambda *args: calls.append(args))
@@ -401,8 +436,9 @@ def make_recorded_wheel(path, name, version, files, tag="py3-none-any"):
 
 def test_places_common_profile_and_native_dependencies(tmp_path):
     root = tmp_path / "lib"
+    staging = Path("3rdparty", "ucc", f"lock-{HASH[:24]}")
     profiles: list[dict[str, Any]] = [
-        {"path": f"3rdparty/ucc/{python}/{system}-x86_64"}
+        {"path": (staging / python / f"{system}-x86_64").as_posix()}
         for python in ("py39", "py313")
         for system in ("linux", "windows", "darwin")
     ]
@@ -438,10 +474,13 @@ def test_places_common_profile_and_native_dependencies(tmp_path):
         )
     (root / "source_lib.py").write_text("source")
 
-    manifest = {"profiles": profiles}
-    deps.share_profile_wheels(str(root), manifest)
+    manifest = {"lock_digest": HASH, "profiles": profiles}
+    deps.finalize_profile_wheels(str(root), manifest)
 
-    common = "3rdparty/ucc/_common"
+    bundle = Path(profiles[0]["path"]).parents[1]
+    assert bundle != staging
+    assert not (root / staging).exists()
+    common = (bundle / "_common").as_posix()
     assert (root / common / "namespace/a.py").read_text() == "same"
     assert (root / common / "namespace/b.py").read_text() == "same"
     assert (root / common / "namespace-a-1.0.dist-info/RECORD").is_file()
@@ -450,7 +489,7 @@ def test_places_common_profile_and_native_dependencies(tmp_path):
 
     for index, profile in enumerate(profiles):
         dest = root / profile["path"]
-        shared = f"3rdparty/ucc/{'py39' if index < 3 else 'py313'}"
+        shared = (bundle / ("py39" if index < 3 else "py313")).as_posix()
         assert profile["shared_paths"] == [shared, common]
         assert (root / shared / "requests/__init__.py").read_text() == (
             "1.0" if index < 3 else "2.0"
@@ -808,15 +847,16 @@ def test_runtime_compares_equivalent_distribution_versions(
 
 
 def test_declared_bin_helper_takes_precedence_over_host_module(runtime):
-    app, _, _ = runtime
+    app, _, manifest = runtime
+    helper = app / "bin" / "bin_collector.py"
+    helper.write_text("VALUE = 'custom'\n")
+    deps.generate_bootstrap(str(app), manifest)
     host = app.parent / "host"
     host.mkdir()
-    (host / "ta_collector.py").write_text(
-        "raise AssertionError('host helper imported')\n"
-    )
+    (host / helper.name).write_text("raise AssertionError('host helper imported')\n")
     result = run_runtime(
         app,
-        "import ta_collector\nassert ta_collector.VALUE == 'custom'",
+        f"import bin_collector\nassert bin_collector.__file__ == {str(helper)!r}",
         before=f"sys.path.insert(0, {str(host)!r})",
     )
     assert result.returncode == 0, result.stderr
