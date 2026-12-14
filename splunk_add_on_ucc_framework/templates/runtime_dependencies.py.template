@@ -12,13 +12,17 @@ sys.path[:] = [entry for entry in sys.path
                        or (os.sep + "etc" + os.sep + "apps" + os.sep) in entry)]
 try:
     import importlib.machinery
+    _ucc_configparser_preloaded = "configparser" in sys.modules
     import importlib.metadata
+    _ucc_bootstrap_configparser = (
+        None if _ucc_configparser_preloaded else sys.modules.get("configparser")
+    )
     import json
     import platform
     import re
 finally:
     sys.path[:] = _ucc_saved_paths
-del _ucc_app, _ucc_saved_paths
+del _ucc_app, _ucc_saved_paths, _ucc_configparser_preloaded
 
 
 def _canonical(name):
@@ -211,6 +215,7 @@ def _configure_runtime():
             shared_namespaces[name] = bundled_paths + host_paths
 
     namespace_updates = []
+    replace_bootstrap_configparser = False
     for name in set(profile["modules"]) | provided_modules:
         cached = sys.modules.get(name)
         if cached is None:
@@ -224,6 +229,15 @@ def _configure_runtime():
         origins = ([origin] if origin else []) + list(getattr(cached, "__path__", []))
         if (not origins or any(not any(_inside(path, root) for root in roots) for path in origins)
                 or (name in provided_namespaces and origin)):
+            # On Python 3.9 metadata holds its own reference to ConfigParser.
+            # If this bootstrap loaded it, the selected backport can take over future imports.
+            if (name == "configparser" and cached is _ucc_bootstrap_configparser
+                    and name not in provided_modules and origin
+                    and _real(origin) == _real(os.path.join(os.path.dirname(os.__file__), "configparser.py"))):
+                spec = importlib.machinery.PathFinder.find_spec(name, roots)
+                if spec is not None and spec.origin is not None:
+                    replace_bootstrap_configparser = True
+                    continue
             raise _unexpected_cached_dependency(name)
         if name in shared_namespaces:
             paths = shared_namespaces[name]
@@ -272,6 +286,8 @@ def _configure_runtime():
              and _real(entry) != _real(app) and not re.search(r"[\\/]etc[\\/]apps[\\/]", entry)]
     # A declared add-on helper should win over a host module of the same name.
     sys.path[:] = bundled + [namespace, lib, bindir] + paths
+    if replace_bootstrap_configparser and sys.modules.get("configparser") is _ucc_bootstrap_configparser:
+        del sys.modules["configparser"]
     # Splunk's ssl module can import certifi. Select dependencies before loading it.
     if minimum:
         import ssl

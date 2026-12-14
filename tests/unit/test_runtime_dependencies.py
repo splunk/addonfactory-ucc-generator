@@ -723,6 +723,29 @@ def test_runtime_selects_dependencies_preserves_helpers_and_ignores_upgrade_left
     assert str(app) not in result.stdout
 
 
+@pytest.mark.parametrize("preloaded", [False, True])
+def test_runtime_selects_locked_configparser(runtime, preloaded):
+    app, selected, manifest = runtime
+    make_distribution(selected, "configparser", "5.3.0", "configparser")
+    profile = manifest["profiles"][0]
+    profile["modules"].append("configparser")
+    profile["distributions"]["configparser"] = "5.3.0"
+    deps.generate_bootstrap(str(app), manifest)
+
+    result = run_runtime(
+        app,
+        "import configparser\n"
+        f"assert configparser.__file__ == {str(selected / 'configparser.py')!r}\n"
+        "assert configparser.VALUE == 'locked'",
+        before="import configparser" if preloaded else "",
+    )
+    if preloaded:
+        assert result.returncode != 0
+        assert "Dependency configparser was imported before" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+
+
 def test_runtime_rejects_cached_conflicting_dependency(runtime):
     app, _, _ = runtime
     result = run_runtime(
