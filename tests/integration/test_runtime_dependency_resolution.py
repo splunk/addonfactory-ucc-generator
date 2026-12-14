@@ -42,11 +42,23 @@ def test_lock_resolves_new_dependency_with_existing_dependencies(tmp_path):
         }
         for name, python_version in (("linux39", "3.9.25"), ("linux313", "3.13.11"))
     ]
-    package, addon_name = _write_addon_source(tmp_path, profiles)
-    project = tmp_path / "pyproject.toml"
-    (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "README.md").write_text(
+    project_root = tmp_path / "addon"
+    project_root.mkdir()
+    package, addon_name = _write_addon_source(project_root, profiles)
+    project = project_root / "pyproject.toml"
+    (project_root / "docs").mkdir()
+    (project_root / "docs" / "README.md").write_text(
         "# Packaging fixture\n", encoding="utf-8"
+    )
+    (tmp_path / "shared-helper").mkdir()
+    (tmp_path / "shared-helper" / "pyproject.toml").write_text(
+        '[project]\nname = "ucc-shared-helper"\nversion = "1.0"\n', encoding="utf-8"
+    )
+    (project_root / "local-helper").mkdir()
+    (project_root / "local-helper" / "pyproject.toml").write_text(
+        '[tool.poetry]\nname = "ucc-local-helper"\nversion = "1.0"\n'
+        '[tool.poetry.dependencies]\nucc-shared-helper = {path = "../../shared-helper"}\n',
+        encoding="utf-8",
     )
     existing_dependencies = """[tool.poetry]
 name = "ucc-packaging-fixture"
@@ -54,6 +66,9 @@ version = "1.0.0"
 description = "Test packaging with a referenced README"
 authors = ["Splunk <addonfactory@splunk.com>"]
 readme = "docs/README.md"
+
+[tool.poetry.group.dev.dependencies]
+ucc-local-helper = { path = "local-helper" }
 
 [tool.poetry.dependencies]
 python = ">=3.9,<3.10 || >=3.13,<3.14"
@@ -88,12 +103,15 @@ urllib3 = { version = ">=2,<3", python = ">=3.13" }
     }
     assert locked_profiles["3.13.11"]["urllib3"] in SpecifierSet(">=2,<3")
     for python_version, versions in locked_profiles.items():
+        assert (
+            "ucc-local-helper" not in versions and "ucc-shared-helper" not in versions
+        )
         assert versions["requests"] == "2.32.5"
         assert versions["botocore"] == "1.34.162"
         assert versions["urllib3"] in SpecifierSet(">=1.21.1,<3")
         assert versions["urllib3"] in SpecifierSet(botocore_urllib3[python_version])
 
-    output = tmp_path / "output"
+    output = project_root / "output"
     subprocess.run(
         ucc
         + [
@@ -120,7 +138,7 @@ urllib3 = { version = ">=2,<3", python = ">=3.13" }
     ]
     tracked_inputs = [
         project,
-        tmp_path / "poetry.lock",
+        project_root / "poetry.lock",
         package / "lib" / "ucc-dependencies.lock.json",
     ]
     original_contents = [path.read_bytes() for path in tracked_inputs]

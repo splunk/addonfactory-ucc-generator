@@ -276,6 +276,18 @@ def test_package_checks_metadata_in_the_source_project(source, monkeypatch):
     (project / "globalConfig.json").write_text(json.dumps(config().content))
     (project / "pyproject.toml").write_text('[tool.poetry]\nreadme = "README.md"\n')
     (project / "README.md").write_text("# Add-on\n")
+    local = project / "local-dev"
+    local.mkdir()
+    (local / "pyproject.toml").write_text('[project]\nname = "local-dev"\n')
+    wheel = project / "ucc_dev_probe-1.0-py3-none-any.whl"
+    wheel.write_bytes(b"local build artifact")
+    (project / "poetry.lock").write_text(
+        '[[package]]\nname = "local-dev"\n'
+        '[package.source]\ntype = "directory"\nurl = "local-dev"\n'
+        '[[package]]\nname = "ucc-dev-probe"\n'
+        f'[package.source]\ntype = "file"\nurl = "{wheel.name}"\n'
+        '[metadata]\nlock-version = "2.1"\n'
+    )
     lock = write_lock(source)
     built = project / "built"
     (built / "lib").mkdir(parents=True)
@@ -294,6 +306,8 @@ def test_package_checks_metadata_in_the_source_project(source, monkeypatch):
             assert (cwd / "poetry.lock").read_bytes() == (
                 project / "poetry.lock"
             ).read_bytes()
+            assert (cwd / "local-dev" / "pyproject.toml").is_file()
+            assert (cwd / wheel.name).read_bytes() == wheel.read_bytes()
         if action == "export":
             Path(command[command.index("--output") + 1]).write_text(
                 f"probe==1.0 --hash=sha256:{HASH}"
@@ -991,6 +1005,34 @@ def test_runtime_combines_bundled_and_provided_namespace_packages(
         f"assert shared_core.__file__.startswith({str(host)!r})\n"
         f"assert shared_identity.__file__.startswith({str(selected)!r})\n",
         before=before,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("host_provided", [False, True])
+def test_runtime_prefers_locked_namespace_to_unrelated_host_package(
+    shared_runtime, host_provided
+):
+    app, selected, host = shared_runtime
+    unrelated = app.parent / "unrelated"
+    package = unrelated / "azure"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("raise AssertionError('unrelated Azure')\n")
+    if not host_provided:
+        manifest_file = app / "lib" / deps.MANIFEST_NAME
+        manifest = json.loads(manifest_file.read_text())
+        manifest["profiles"][0]["provided"] = {}
+        manifest_file.write_text(json.dumps(manifest))
+
+    locations = [str(selected / "azure")]
+    if host_provided:
+        locations.append(str(host / "azure"))
+    result = run_runtime(
+        app,
+        "import azure, azure.identity\n"
+        f"assert list(azure.__path__) == {locations!r}\n"
+        "assert azure.identity.VALUE == 'identity'",
+        before=f"sys.path.extend([{str(unrelated)!r}, {str(host)!r}])",
     )
     assert result.returncode == 0, result.stderr
 

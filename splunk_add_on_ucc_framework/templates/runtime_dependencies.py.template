@@ -202,33 +202,36 @@ def _configure_runtime():
 
     # Implicit namespaces can contain distributions from both the locked graph
     # and Splunk. Concrete modules/packages still belong to their provided root.
-    shared_namespaces = {}
+    profile_modules = set(profile["modules"])
+    selected_namespaces = {}
     core_path_order = {path: i for i, path in enumerate(dict.fromkeys(map(_real, core_paths)))}
-    for name in set(profile["modules"]) & set(provided_namespaces):
+    for name in profile_modules:
+        if name in provided_modules and name not in provided_namespaces:
+            continue
         bundled_roots = bundled + ([lib] if name in common_modules else [])
         bundled_paths = _namespace_paths(name, bundled_roots)
         if bundled_paths:
             host_paths = sorted(
-                provided_namespaces[name],
+                provided_namespaces.get(name, ()),
                 key=lambda path: (core_path_order.get(_real(os.path.dirname(path)), len(core_paths)), path),
             )
-            shared_namespaces[name] = bundled_paths + host_paths
+            selected_namespaces[name] = list(dict.fromkeys(bundled_paths + host_paths))
 
     namespace_updates = []
     replace_bootstrap_configparser = False
-    for name in set(profile["modules"]) | provided_modules:
+    for name in profile_modules | provided_modules:
         cached = sys.modules.get(name)
         if cached is None:
             continue
         roots = list(provided_roots.get(name, []))
-        if name not in provided_modules or name in shared_namespaces:
+        if name not in provided_modules or name in selected_namespaces:
             roots.extend(bundled)
             if name in common_modules:
                 roots.append(lib)
         origin = getattr(cached, "__file__", None)
         origins = ([origin] if origin else []) + list(getattr(cached, "__path__", []))
         if (not origins or any(not any(_inside(path, root) for root in roots) for path in origins)
-                or (name in provided_namespaces and origin)):
+                or ((name in provided_namespaces or name in selected_namespaces) and origin)):
             # On Python 3.9 metadata holds its own reference to ConfigParser.
             # If this bootstrap loaded it, the selected backport can take over future imports.
             if (name == "configparser" and cached is _ucc_bootstrap_configparser
@@ -239,8 +242,8 @@ def _configure_runtime():
                     replace_bootstrap_configparser = True
                     continue
             raise _unexpected_cached_dependency(name)
-        if name in shared_namespaces:
-            paths = shared_namespaces[name]
+        if name in selected_namespaces:
+            paths = selected_namespaces[name]
             namespace_updates.append((cached, paths))
             namespace_updates.extend(_cached_namespace_updates(name, paths))
     for cached, paths in namespace_updates:
@@ -254,12 +257,13 @@ def _configure_runtime():
                _real(bindir): set(manifest["source_modules"]["bin"]),
                _real(namespace): set(manifest["source_modules"]["namespace"])}
     for directory in bundled:
-        allowed[_real(directory)] = set(profile["modules"])
+        allowed[_real(directory)] = profile_modules.copy()
     for names in allowed.values():
         names.difference_update(provided_modules)
+    shared_namespaces = selected_namespaces.keys() & provided_modules
     for directory in bundled:
         allowed[_real(directory)].update(shared_namespaces)
-    allowed[_real(lib)].update(common_modules & shared_namespaces.keys())
+    allowed[_real(lib)].update(common_modules & shared_namespaces)
 
     class DeclaredDependencies:
         def find_spec(self, fullname, path=None, target=None):
@@ -268,10 +272,14 @@ def _configure_runtime():
             name = fullname.partition(".")[0]
             search = [entry for entry in sys.path
                       if _real(entry) not in allowed or name in allowed[_real(entry)]]
-            if search == sys.path:
+            if search == sys.path and name not in selected_namespaces:
                 return None
             spec = importlib.machinery.PathFinder.find_spec(fullname, search, target)
             if spec is not None:
+                # PathFinder prefers a concrete package even after finding namespace portions.
+                if name in selected_namespaces and spec.origin and not _inside(spec.origin, app):
+                    spec = importlib.machinery.ModuleSpec(fullname, loader=None, is_package=True)
+                    spec.submodule_search_locations = selected_namespaces[name].copy()
                 return spec
             if importlib.machinery.PathFinder.find_spec(fullname, sys.path, target) is not None:
                 raise ModuleNotFoundError("No declared runtime dependency named " + fullname)

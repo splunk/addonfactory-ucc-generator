@@ -17,6 +17,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
@@ -29,6 +30,11 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from splunk_add_on_ucc_framework.global_config import GlobalConfig
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 logger = logging.getLogger("ucc_gen")
 LOCK_NAME = "ucc-dependencies.lock.json"
@@ -454,6 +460,49 @@ def _lock_digest(lock: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(lock, sort_keys=True).encode()).hexdigest()
 
 
+def _stage_poetry_project(source: Path, workspace: Path) -> Path:
+    # Preserve the relative layout for dependencies in the project and its siblings.
+    project = workspace.joinpath(*source.parts[1:])
+    lock_path = source / "poetry.lock"
+    try:
+        with lock_path.open("rb") as lock_file:
+            lock = tomllib.load(lock_file)
+        local_paths: dict[Path, str] = {}
+        for entry in lock.get("package", []):
+            dependency = entry.get("source", {})
+            if dependency.get("type") not in {"directory", "file"}:
+                continue
+            path = Path(dependency["url"])
+            if not path.is_absolute():
+                local_paths[(source / path).resolve()] = dependency["type"]
+
+        copied_directories: set[Path] = set()
+        for original in sorted(local_paths, key=lambda path: len(path.parts)):
+            if copied_directories.intersection(original.parents):
+                continue
+            staged = workspace.joinpath(*original.parts[1:])
+            if local_paths[original] == "directory":
+                shutil.copytree(
+                    original,
+                    staged,
+                    symlinks=True,
+                    dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(workspace.name),
+                )
+                copied_directories.add(original)
+            else:
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(original, staged)
+        project.mkdir(parents=True, exist_ok=True)
+        for name in ("pyproject.toml", "poetry.lock"):
+            shutil.copyfile(source / name, project / name)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise DependencyProfileError(
+            f"Unable to stage the Poetry project: {error}"
+        ) from error
+    return project
+
+
 def verify_package_dependencies(
     built_addon: str,
     source: str,
@@ -474,9 +523,7 @@ def verify_package_dependencies(
     # Reuse the existing Poetry lock as the resolver's starting point. Keep any
     # changes Poetry makes to the lock inside the temporary project.
     with tempfile.TemporaryDirectory(prefix="ucc-package-lock-") as temporary:
-        project = Path(temporary)
-        for name in ("pyproject.toml", "poetry.lock"):
-            shutil.copyfile(package.parent / name, project / name)
+        project = _stage_poetry_project(package.parent, Path(temporary))
         resolved = _resolve_lock(
             project / "package",
             profiles,
