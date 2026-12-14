@@ -621,13 +621,15 @@ def runtime(source):
     return app, library, manifest
 
 
-def run_runtime(app, code="", before=""):
+def run_runtime(app, code="", before="", *, python_args=()):
     script = (
         f"import sys,types\nsys.path.insert(0,{str(app / 'bin')!r})\n"
         f"{before}\nimport import_declare_test\n{code}"
     )
     return subprocess.run(
-        [sys.executable, "-B", "-c", script], text=True, capture_output=True
+        [sys.executable, "-B", *python_args, "-c", script],
+        text=True,
+        capture_output=True,
     )
 
 
@@ -732,12 +734,18 @@ def test_runtime_selects_locked_configparser(runtime, preloaded):
     profile["distributions"]["configparser"] = "5.3.0"
     deps.generate_bootstrap(str(app), manifest)
 
+    # pytest-cov's site startup hook imports configparser before the subprocess script.
     result = run_runtime(
         app,
         "import configparser\n"
         f"assert configparser.__file__ == {str(selected / 'configparser.py')!r}\n"
         "assert configparser.VALUE == 'locked'",
-        before="import configparser" if preloaded else "",
+        before=(
+            "import configparser"
+            if preloaded
+            else "assert 'configparser' not in sys.modules"
+        ),
+        python_args=("-S",),
     )
     if preloaded:
         assert result.returncode != 0
