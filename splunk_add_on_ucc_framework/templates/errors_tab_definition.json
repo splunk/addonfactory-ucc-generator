@@ -103,7 +103,7 @@
     "errors_tab_errors_list_ds": {
       "type": "ds.search",
       "options": {
-        "query": "{{errors_list}} exc_l IN ($error_types$)",
+        "query": "{{errors_list}} | search exc_l IN ($error_types$)",
         "queryParameters": {
           "earliest": "$errors_tab_time.earliest$",
           "latest": "$errors_tab_time.latest$"
@@ -147,6 +147,10 @@
             {
                 "label": "Server Error",
                 "value": "\"Server Error\""
+            },
+            {
+                "label": "Uncategorized Error",
+                "value": "\"Uncategorized Error\""
             }
                 ],
         "token": "error_types",

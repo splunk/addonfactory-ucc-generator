@@ -72,7 +72,15 @@ data_ingestion_and_events = (
     '| timechart sum(n_events) as \\"Number of events\\" ]'
 )
 
-errors_count = "index=_internal source=*{addon_name}* log_level IN ({log_lvl}) | timechart count as Errors by exc_l "
+ERROR_LABEL_EVAL = (
+    '| eval exc_l=if(isnull(exc_l) OR exc_l="", "Uncategorized Error", exc_l)'
+)
+
+errors_count = (
+    "index=_internal source=*{addon_name}* log_level IN ({log_lvl}) "
+    f"{ERROR_LABEL_EVAL} "
+    "| timechart count as Errors by exc_l "
+)
 
 # query generate data if there is 0 data in basic query
 # | head (${basic_query_token}:job.resultCount$==0)]" is used to check if there is 0 data in basic query
@@ -180,7 +188,10 @@ table_input_query = (
     '| rename event_input as \\"Input\\", events as \\"Number of events\\", sparkevent as \\"Event trendline\\"'
 )
 
-errors_list_query = "index=_internal source=*{addon_name}* log_level IN ({log_lvl})"
+errors_list_query = (
+    "index=_internal source=*{addon_name}* log_level IN ({log_lvl}) "
+    f"{ERROR_LABEL_EVAL}"
+)
 
 resource_cpu_query = (
     "index = _introspection component=PerProcess data.args=*{addon_name}* "
