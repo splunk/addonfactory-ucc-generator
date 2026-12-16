@@ -134,6 +134,15 @@ By default, the error section displays events logged with the ERROR level, but s
         }
 ```
 
+### Errors without an error label
+
+The default Monitoring Dashboard groups errors by the `exc_l` field. If an event does not include
+`exc_l`, UCC displays it as **Uncategorized Error** in the Overview chart, Errors chart, error-type
+dropdown, and event list. Existing `exc_l` values are preserved.
+
+The error-type dropdown searches the configured error levels over the most recent seven days. The
+Errors tab itself continues to honor the selected time range.
+
 ## Configuration
 
 To be able to add a monitoring dashboard page to an existing add-on, you need to adjust your

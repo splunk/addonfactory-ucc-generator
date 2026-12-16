@@ -125,7 +125,7 @@
     "overview_errors_count_ds": {
       "type": "ds.search",
       "options": {
-        "query": "index=_internal source=*splunk_ta_uccexample* log_level IN (ERROR, CRITICAL) | timechart count as Errors by exc_l ",
+        "query": "index=_internal source=*splunk_ta_uccexample* log_level IN (ERROR, CRITICAL) | eval exc_l=if(isnull(exc_l) OR exc_l=\"\", \"Uncategorized Error\", exc_l) | timechart count as Errors by exc_l ",
         "queryParameters": {
           "earliest": "$overview_time.earliest$",
           "latest": "$overview_time.latest$"

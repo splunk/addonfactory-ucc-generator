@@ -23,6 +23,16 @@ const OpenSearchStyledBtn = styled(Button)`
     bottom: 8px;
 `;
 
+const ERROR_COUNT_QUERY_SUFFIX = /\|\s*timechart\s+count\s+as\s+Errors\s+by\s+exc_l\s*$/i;
+
+const escapeSplunkSearchValue = (value: string) =>
+    `"${value
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\t/g, '\\t')}"`;
+
 // const OpenTroubleshootingBtn = styled(OpenSearchStyledBtn)` // commented out for now but will be needed latter on
 //     margin-right: 145px;
 // `;
@@ -34,7 +44,6 @@ export const ErrorDashboard = ({
 }) => {
     // const [displayTroubleShootingModal, setDisplayTroubleShootingModal] = useState(false); // commented out for now but will be needed latter on
     const dashboardCoreApi = React.useRef<DashboardCoreApi | null>();
-
     const globalConfig = getUnifiedConfigs();
 
     const setDashboardCoreApi = React.useCallback((api: DashboardCoreApi | null) => {
@@ -68,11 +77,34 @@ export const ErrorDashboard = ({
             return () => {};
         }
 
-        // search call to for error types
+        const dataSources = dashboardDefinition.dataSources as
+            | {
+                  errors_tab_errors_count_ds?: {
+                      options?: { query?: unknown };
+                  };
+              }
+            | undefined;
+        const errorCountQuery = dataSources?.errors_tab_errors_count_ds?.options?.query;
+
+        if (typeof errorCountQuery !== 'string') {
+            return () => {};
+        }
+
+        const errorTypesQuery = errorCountQuery.replace(
+            ERROR_COUNT_QUERY_SUFFIX,
+            '| stats count by exc_l'
+        );
+
+        if (errorTypesQuery === errorCountQuery) {
+            return () => {};
+        }
+
+        // Derive options from the generated query so the dropdown uses the same
+        // add-on source, log levels, and fallback category as the error panels.
         const mySearchJob = SearchJob.create(
             {
-                search: `index=_internal source=*${globalConfig.meta.restRoot}* log_level=ERROR | dedup exc_l | table exc_l`,
-                earliest_time: '0', // all time
+                search: errorTypesQuery,
+                earliest_time: '-7d',
                 latest_time: 'now',
             },
             { cache: true, cancelOnUnload: true } // default cache 10min = 600 in seconds
@@ -83,14 +115,14 @@ export const ErrorDashboard = ({
             .subscribe((results: { results?: Array<{ exc_l: string }> }) => {
                 if (results?.results?.length) {
                     const copyJson = JSON.parse(JSON.stringify(dashboardDefinition));
-
-                    copyJson.inputs.errors_type_input.options.items = [
-                        {
-                            label: 'All',
-                            value: '*',
-                        },
-                    ];
+                    const items = copyJson.inputs.errors_type_input.options
+                        .items as Array<{ label: string; value: string }>;
+                    const existingValues = new Set(items.map((item) => item.value));
                     results.results
+                        .filter(
+                            (result) =>
+                                typeof result.exc_l === 'string' && result.exc_l.length > 0
+                        )
                         .sort((a, b) => {
                             const nameA = a.exc_l.toUpperCase(); // ignore upper and lowercase
                             const nameB = b.exc_l.toUpperCase(); // ignore upper and lowercase
@@ -104,12 +136,13 @@ export const ErrorDashboard = ({
                             // names must be equal
                             return 0;
                         })
-                        .forEach((result) =>
-                            copyJson.inputs.errors_type_input.options.items.push({
-                                label: result.exc_l,
-                                value: `"${result.exc_l}"`,
-                            })
-                        );
+                        .forEach((result) => {
+                            const value = escapeSplunkSearchValue(result.exc_l);
+                            if (!existingValues.has(value)) {
+                                items.push({ label: result.exc_l, value });
+                                existingValues.add(value);
+                            }
+                        });
 
                     dashboardCoreApi.current?.updateDefinition(copyJson);
                 }
@@ -118,7 +151,7 @@ export const ErrorDashboard = ({
         return () => {
             resultsSubscription.unsubscribe();
         };
-    }, [dashboardDefinition, globalConfig.meta.restRoot, dashboardCoreApi]);
+    }, [dashboardDefinition, dashboardCoreApi]);
 
     return dashboardDefinition ? (
         <DashboardContextProvider
