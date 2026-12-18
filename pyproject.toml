@@ -57,7 +57,7 @@ PyYAML = "^6.0"
 defusedxml = "^0.7.1"
 colorama = "^0.4.6"
 packaging = ">=25.0"
-certifi = "^2026.0.0"
+certifi = ">=2026.10.18,<2027.0.0"
 tomli = { version = ">=2,<3", python = "<3.11" }
 
 
