@@ -42,7 +42,7 @@ it('renders version and formatted UTC build time', async () => {
     // Check version is rendered
     await screen.findByText(/Add-on Version: 5.31.1R85f0e18e/i);
     // Check the UTC date format
-    expect(screen.getByText(/UTC$/)).toHaveTextContent('Build Time: 8 Jul 2024, 18:56:00 UTC');
+    expect(await screen.findByText('Build Time: 8 Jul 2024, 18:56:00 UTC')).toBeInTheDocument();
 });
 
 it('handles build error', async () => {

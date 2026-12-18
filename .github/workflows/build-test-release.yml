@@ -159,6 +159,20 @@ jobs:
     outputs:
       failed: ${{ env.failed }}
 
+  test-runtime-dependency-resolution:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: curl -sSL https://install.python-poetry.org | python3 - --version ${{env.POETRY_VERSION}}
+      - run: |
+          poetry self add poetry-plugin-export==1.9.0
+          poetry install
+          poetry run pytest tests/integration/test_runtime_dependency_resolution.py
+
   test-smoke:
     name: test-smoke ${{ matrix.python-version }}
     needs:
@@ -418,6 +432,7 @@ jobs:
     if: ${{ !cancelled() }}
     needs:
       - test-unit
+      - test-runtime-dependency-resolution
       - test-smoke
       - test-ui
       - build-test-addon-openapi-client

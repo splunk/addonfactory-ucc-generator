@@ -20,6 +20,7 @@ import tarfile
 from typing import Optional
 
 from splunk_add_on_ucc_framework import app_manifest as app_manifest_lib
+from splunk_add_on_ucc_framework import runtime_dependencies
 
 logger = logging.getLogger("ucc_gen")
 
@@ -33,7 +34,14 @@ def _get_package_output_path(output_directory: Optional[str] = None) -> str:
         return output_directory
 
 
-def package(path_to_built_addon: str, output_directory: Optional[str] = None) -> None:
+def package(
+    path_to_built_addon: str,
+    output_directory: Optional[str] = None,
+    *,
+    source: str = "package",
+    config_path: Optional[str] = None,
+    poetry_binary_name: str = "poetry",
+) -> None:
     """
     Archives a built add-on to the current directory with a specific add-on name
     and version.
@@ -54,6 +62,13 @@ def package(path_to_built_addon: str, output_directory: Optional[str] = None) ->
     app_manifest = app_manifest_lib.AppManifest(app_manifest_content)
     addon_name = app_manifest.get_addon_name()
     addon_version = app_manifest.get_addon_version()
+    try:
+        runtime_dependencies.verify_package_dependencies(
+            path_to_built_addon, source, config_path, poetry_binary_name
+        )
+    except (OSError, ValueError) as error:
+        logger.error("Dependency check failed before packaging: %s", error)
+        sys.exit(1)
     output_directory = _get_package_output_path(output_directory)
     archive_path = os.path.join(
         output_directory, f"{addon_name}-{addon_version}.tar.gz"
