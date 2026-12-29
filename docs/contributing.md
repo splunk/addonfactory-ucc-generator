@@ -85,6 +85,8 @@ cd ..
 
 If you need to run UI tests for the PR, add a "run-ui-tests" label before the PR is created.
 UI tests will run automatically for any PR towards the `main` / `develop` branches, and on the `main` / `develop` branch as well.
+For Splunk 10.9, CI also waits for the SPL2 orchestrator endpoint to respond after HEC and KVStore are ready.
+If this check times out, the job stops before launching the browser tests and uploads the Splunk logs.
 
 1. With local version of ucc-gen, create a UCCExample add-on for the output directory:
 

@@ -605,7 +605,7 @@ class TestInputPage(UccTester):
         input_page = InputPage(ucc_smartx_selenium_helper, ucc_smartx_rest_helper)
         input_page.create_new_input.select("Example Input One")
         input_page.entity1.example_account.wait_for_values()
-        input_page.entity1.multiple_select_test.deselect_all()
+        input_page.entity1.clear_multiple_select_test()
         multiple_select_test = ["A", "B"]
         self.assert_util(
             input_page.entity1.multiple_select_test.list_of_values(),
@@ -623,7 +623,7 @@ class TestInputPage(UccTester):
         selected_value = ["A"]
         input_page.create_new_input.select("Example Input One")
         input_page.entity1.example_account.wait_for_values()
-        input_page.entity1.multiple_select_test.deselect_all()
+        input_page.entity1.clear_multiple_select_test()
         for each in selected_value:
             input_page.entity1.multiple_select_test.select(each)
         self.assert_util(
@@ -641,7 +641,7 @@ class TestInputPage(UccTester):
         selected_values = ["A", "B"]
         input_page.create_new_input.select("Example Input One")
         input_page.entity1.example_account.wait_for_values()
-        input_page.entity1.multiple_select_test.deselect_all()
+        input_page.entity1.clear_multiple_select_test()
         for each in selected_values:
             input_page.entity1.multiple_select_test.select(each)
         self.assert_util(
@@ -659,7 +659,7 @@ class TestInputPage(UccTester):
         selected_values = ["A", "B"]
         input_page.create_new_input.select("Example Input One")
         input_page.entity1.example_account.wait_for_values()
-        input_page.entity1.multiple_select_test.deselect_all()
+        input_page.entity1.clear_multiple_select_test()
         for each in selected_values:
             input_page.entity1.multiple_select_test.select(each)
         input_page.entity1.multiple_select_test.deselect("A")
@@ -675,7 +675,7 @@ class TestInputPage(UccTester):
         input_page = InputPage(ucc_smartx_selenium_helper, ucc_smartx_rest_helper)
         input_page.create_new_input.select("Example Input One")
         input_page.entity1.example_account.wait_for_values()
-        input_page.entity1.multiple_select_test.deselect_all()
+        input_page.entity1.clear_multiple_select_test()
         self.assert_util(
             input_page.entity1.multiple_select_test.search_get_list,
             ["A"],

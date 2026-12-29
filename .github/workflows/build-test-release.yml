@@ -297,6 +297,21 @@ jobs:
           until curl -Lsk "https://localhost:8088/services/collector/health" &>/dev/null ; do echo -n "Waiting for HEC-" && sleep 5 ; done
           until curl -k -s -u admin:Chang3d! https://localhost:8089/services/server/info\?output_mode\=json | jq '.entry[0].content.kvStoreStatus' | grep -o "ready" ; do echo -n "Waiting for KVStore to become ready-" && sleep 5 ; done
         timeout-minutes: 5
+      - name: Wait for SPL2 orchestrator
+        if: startsWith(matrix.splunk.version, '10.9.')
+        shell: bash
+        run: |
+          for attempt in {1..12}; do
+            if status=$(curl --insecure --silent --max-time 5 --output /dev/null \
+              --write-out '%{http_code}' --user 'admin:Chang3d!' \
+              'https://localhost:8089/services/orchestrator/v1/spl2/enabled') && [[ "$status" == 200 ]]; then
+              exit 0
+            fi
+            echo "Waiting for SPL2 orchestrator (attempt $attempt of 12, HTTP ${status:-000})"
+            sleep 5
+          done
+          echo "::error::SPL2 orchestrator did not become ready"
+          exit 1
       - run: poetry run pytest tests/ui --test-group-count 10 --test-group ${{ matrix.test-group }} --test-group-random-seed 123456 --headless --junitxml=test-results/junit.xml
       - uses: actions/upload-artifact@v7
         if: success() || failure()
