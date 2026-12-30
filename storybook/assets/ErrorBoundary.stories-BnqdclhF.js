@@ -1,0 +1,5 @@
+import{j as o}from"./iframe-CuepS9Sg.js";import{E as t}from"./ErrorBoundary-DwSPnLXL.js";import{g as e}from"./globalConfigMock-DSzerkQc.js";import{s}from"./util-B0NGkE0B.js";import"./preload-helper-BWMXw09x.js";import"./messageUtil-DLEGnvWF.js";import"./SVGInternal-CF8gfpMi.js";import"./Box-jPLwCQmC.js";import"./DotsThreeVertical-Bbfd2EF2.js";import"./Heading-CwOAUmTD.js";import"./searchUtil-ZSL9mNY5.js";import"./url-Aph8iRKR.js";import"./_baseDifference-CjOu7kMN.js";import"./Heading-oiN_xZHE.js";import"./Link-BkiviJEK.js";import"./CollapsiblePanel-5-_ggaMH.js";import"./ChevronRight-B9j7K6Ly.js";const a=()=>{throw new Error("Some internal error message. It should not be shown to the user")},y={component:t,title:"ErrorBoundary",render:()=>(s(e()),o.jsx(t,{children:o.jsx(a,{})})),parameters:{snapshots:{width:1200,height:1e3}}},r={args:{children:o.jsx("span",{})}};r.parameters={...r.parameters,docs:{...r.parameters?.docs,source:{originalSource:`{
+  args: {
+    children: <span />
+  }
+}`,...r.parameters?.docs?.source}}};const C=["Base"];export{r as Base,C as __namedExportsOrder,y as default};
