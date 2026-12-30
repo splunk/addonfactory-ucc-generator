@@ -1,5 +1,35 @@
 # Changelog
 
+# [6.7.0](https://github.com/splunk/addonfactory-ucc-generator/compare/v6.6.1...v6.7.0) (2026-12-30)
+
+
+### Bug Fixes
+
+* **dependencies:** address namespace and Poetry packaging review findings ([f1148e3](https://github.com/splunk/addonfactory-ucc-generator/commit/f1148e3fb004f9b13aac6c718d15aa6593d6b9d6))
+* **dependencies:** address runtime profile review feedback ([1344224](https://github.com/splunk/addonfactory-ucc-generator/commit/1344224234b35290a397722b7276b266662b8dc7))
+* **dependencies:** address runtime profile review findings ([bd521ad](https://github.com/splunk/addonfactory-ucc-generator/commit/bd521addc8e4fcf99c101b156ea33392db5564fc))
+* **dependencies:** handle optional imports and alert requirements ([028cf9d](https://github.com/splunk/addonfactory-ucc-generator/commit/028cf9d55921d64dbbc4e884e34c02161d17346d))
+* **dependencies:** isolate locked libraries across upgrades ([7cdb4cb](https://github.com/splunk/addonfactory-ucc-generator/commit/7cdb4cbd6bb2cf9291c353c8eb4cd88182a70d01))
+* **dependencies:** keep wheel sharing consistent on Python 3.9 ([7a11f8d](https://github.com/splunk/addonfactory-ucc-generator/commit/7a11f8daa512cb9037c8f348d4df688fa0e8dabd))
+* **dependencies:** load locked configparser on Python 3.9 ([519dd84](https://github.com/splunk/addonfactory-ucc-generator/commit/519dd84ffaa7e95a89bbfd5524220d51617fd12e))
+* **dependencies:** preserve shared runtime namespaces ([a8378f3](https://github.com/splunk/addonfactory-ucc-generator/commit/a8378f3861af1e670b26c45e315e760e5d9a487a))
+* **dependencies:** simplify bundled runtime layout ([ec6cb2c](https://github.com/splunk/addonfactory-ucc-generator/commit/ec6cb2c1dc880110b10f7d53344a5231c074f505))
+* **dependencies:** support Splunk Python 3.9 startup ([dd8b033](https://github.com/splunk/addonfactory-ucc-generator/commit/dd8b033e312949f3f60d599d4e49bc5d18963071))
+* **dependencies:** validate runtime imports and native helpers ([64ca851](https://github.com/splunk/addonfactory-ucc-generator/commit/64ca851161bfaf34f82ec9c19143243273fc6508))
+* **deps:** update vulnerable Python and UI dependencies ([85cba28](https://github.com/splunk/addonfactory-ucc-generator/commit/85cba28abbcf6234035a0e2fa53ae19e5e15b958))
+* **deps:** update vulnerable Python and UI dependencies ([#2135](https://github.com/splunk/addonfactory-ucc-generator/issues/2135)) ([0aaa511](https://github.com/splunk/addonfactory-ucc-generator/commit/0aaa51149b934840d4dff0700c3caf30b9a3b1f4))
+* **tests:** handle new Chrome browser log sources ([273008c](https://github.com/splunk/addonfactory-ucc-generator/commit/273008c079a3da4d7744f22c0d0b51bdd2e662f8))
+* **ui:** retry stale multi-select reads in tests ([96b9ed2](https://github.com/splunk/addonfactory-ucc-generator/commit/96b9ed28f950583869f9c7242a6b66da081573aa))
+* **ui:** retry stale multi-select reads in tests ([#2140](https://github.com/splunk/addonfactory-ucc-generator/issues/2140)) ([23fdecf](https://github.com/splunk/addonfactory-ucc-generator/commit/23fdecf4a00b4cb2cb9aaa24a3ca844b9b9a197a))
+
+
+### Features
+
+* ADDON-90425 add dependency locking for Splunk Python runtimes ([#2124](https://github.com/splunk/addonfactory-ucc-generator/issues/2124)) ([cd43fd3](https://github.com/splunk/addonfactory-ucc-generator/commit/cd43fd36eec946527d6543800163b3088629997c))
+* **dependencies:** add opt-in Poetry runtime profiles ([a6e8552](https://github.com/splunk/addonfactory-ucc-generator/commit/a6e8552e867e9611e871ad3d669b8c6c5541fc87))
+* **dependencies:** group targets and deduplicate wheels ([cd5f6d0](https://github.com/splunk/addonfactory-ucc-generator/commit/cd5f6d076aa8d223f0ede82b0431f63664a97ac2))
+* **dependencies:** verify runtime locks before packaging ([b63afad](https://github.com/splunk/addonfactory-ucc-generator/commit/b63afad23c37ceb43f484e6812ed2b3403de36c4))
+
 ## [6.6.1](https://github.com/splunk/addonfactory-ucc-generator/compare/v6.6.0...v6.6.1) (2026-11-06)
 
 
