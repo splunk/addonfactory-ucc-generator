@@ -192,6 +192,21 @@ class ExampleInputOne(Entity):
             remove_next_option, msg="Could not clear the multiple select field"
         )
 
+    def wait_for_multiple_select_test_values(self, expected_values: list[str]) -> None:
+        control = self.multiple_select_test
+
+        def selected_values_match(_browser):
+            try:
+                return control.get_values() == expected_values
+            except StaleElementReferenceException:
+                # A redraw can replace the selected elements while reading them.
+                return False
+
+        control.wait_for(
+            selected_values_match,
+            msg=f"Expected multiple select field values {expected_values!r}",
+        )
+
 
 class ExampleInputTwo(Entity):
     """

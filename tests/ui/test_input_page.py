@@ -626,9 +626,7 @@ class TestInputPage(UccTester):
         input_page.entity1.clear_multiple_select_test()
         for each in selected_value:
             input_page.entity1.multiple_select_test.select(each)
-        self.assert_util(
-            input_page.entity1.multiple_select_test.get_values, selected_value
-        )
+        input_page.entity1.wait_for_multiple_select_test_values(selected_value)
 
     @pytest.mark.execute_enterprise_cloud_true
     @pytest.mark.forwarder
@@ -644,9 +642,7 @@ class TestInputPage(UccTester):
         input_page.entity1.clear_multiple_select_test()
         for each in selected_values:
             input_page.entity1.multiple_select_test.select(each)
-        self.assert_util(
-            input_page.entity1.multiple_select_test.get_values, selected_values
-        )
+        input_page.entity1.wait_for_multiple_select_test_values(selected_values)
 
     @pytest.mark.execute_enterprise_cloud_true
     @pytest.mark.forwarder
@@ -663,7 +659,7 @@ class TestInputPage(UccTester):
         for each in selected_values:
             input_page.entity1.multiple_select_test.select(each)
         input_page.entity1.multiple_select_test.deselect("A")
-        self.assert_util(input_page.entity1.multiple_select_test.get_values, ["B"])
+        input_page.entity1.wait_for_multiple_select_test_values(["B"])
 
     @pytest.mark.execute_enterprise_cloud_true
     @pytest.mark.forwarder
