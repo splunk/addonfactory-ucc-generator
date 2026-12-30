@@ -14,6 +14,7 @@ from pytest_splunk_addon_ui_smartx.components.input_table import InputTable
 from pytest_splunk_addon_ui_smartx.backend_confs import ListBackendConf
 from pytest_splunk_addon_ui_smartx.components.controls.toggle import Toggle
 from pytest_splunk_addon_ui_smartx.components.controls.textarea import TextArea
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
 
 from tests.ui import constants as C
@@ -170,6 +171,41 @@ class ExampleInputOne(Entity):
             ),
         )
         self.title = BaseComponent(browser, Selector(select=' [data-test="title"]'))
+
+    def clear_multiple_select_test(self):
+        control = self.multiple_select_test
+        control.wait_for("root")
+        selected_locator = control.get_tuple("selected")
+
+        def remove_next_option(browser):
+            selected = browser.find_elements(*selected_locator)
+            if not selected:
+                return True
+            try:
+                selected[0].click()
+            except StaleElementReferenceException:
+                pass
+            # Removing an option can redraw the selected list. Re-query on the next poll.
+            return False
+
+        control.wait_for(
+            remove_next_option, msg="Could not clear the multiple select field"
+        )
+
+    def wait_for_multiple_select_test_values(self, expected_values: list[str]) -> None:
+        control = self.multiple_select_test
+
+        def selected_values_match(_browser):
+            try:
+                return control.get_values() == expected_values
+            except StaleElementReferenceException:
+                # A redraw can replace the selected elements while reading them.
+                return False
+
+        control.wait_for(
+            selected_values_match,
+            msg=f"Expected multiple select field values {expected_values!r}",
+        )
 
 
 class ExampleInputTwo(Entity):
