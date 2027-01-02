@@ -388,6 +388,7 @@ def _remove_package(installation_path: str, package_name: str) -> bool:
     #     requests-2.32.5.dist-info/RECORD,,
     #     requests/__init__.py,sha256=4xaAERmPDIBPsa2PsjpU9r06yooK-2mZKHTZAhWRWts,5072
 
+    install_root = os.path.abspath(installation_path)
     exclude_safe = sub(package_name)
     record_files = os.path.join(
         installation_path, f"{exclude_safe}-*.dist-info", "RECORD"
@@ -410,7 +411,16 @@ def _remove_package(installation_path: str, package_name: str) -> bool:
                 raise ValueError(
                     f"Absolute paths are not allowed in RECORD files: {path}"
                 )
-            os.remove(os.path.join(installation_path, path))
+            full_path = os.path.abspath(os.path.join(install_root, path))
+            if (
+                os.path.commonpath([install_root, full_path]) != install_root
+                or full_path == install_root
+            ):
+                continue
+            try:
+                os.remove(full_path)
+            except FileNotFoundError:
+                pass
             top_level_dirs.add(path.split(separator)[0])
 
         for directory in top_level_dirs:
