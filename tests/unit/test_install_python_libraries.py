@@ -456,6 +456,37 @@ def test_remove_package_from_installed_path(tmp_path):
     assert "Absolute paths are not allowed in RECORD files" in str(exc.value)
 
 
+def test_remove_package_ignores_missing_and_out_of_tree_record_entries(
+    tmp_path, caplog
+):
+    tmp_lib_path = tmp_path / "app" / "lib"
+    outside_bin = tmp_path / "bin"
+    outside_bin.mkdir(parents=True)
+    outside_script = outside_bin / "f2py"
+    outside_script.write_text("do not delete")
+
+    numpy_dir = tmp_lib_path / "numpy"
+    numpy_dir.mkdir(parents=True)
+    (numpy_dir / "__init__.py").write_text("")
+
+    dist_info = tmp_lib_path / "numpy-1.26.4.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "RECORD").write_text(
+        "numpy/__init__.py,sha256=xyz,123\n"
+        "numpy/missing_file.py,sha256=xyz,123\n"
+        "../../bin/f2py,sha256=xyz,123\n"
+        "numpy-1.26.4.dist-info/RECORD,sha256=xyz,123\n"
+    )
+
+    with caplog.at_level("INFO"):
+        remove_packages(str(tmp_lib_path), ["numpy"])
+
+    assert not numpy_dir.exists()
+    assert not dist_info.exists()
+    assert outside_script.is_file()
+    assert ".." not in caplog.text
+
+
 def test_remove_execute_bit(tmp_path):
     tmp_lib_path = tmp_path / "lib"
     tmp_lib_path.mkdir()
